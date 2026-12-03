@@ -6,9 +6,9 @@
 
 ## 当前状态
 
-- 顶层设计与开发规范：待维护者审阅确认（文档演变由 Git 管理，不另设文档版本号）。
+- 顶层设计与开发规范：已建立（文档演变由 Git 管理，不另设文档版本号）。
 - 产品目标版本：V0.1（最小学习闭环）。
-- 当前仓库仅包含顶层设计与协作规范，尚未初始化应用工程，尚无可运行的 APP 或服务端。
+- 工程底座（I0）：已初始化 `pnpm` Workspace、`apps/server`（NestJS + Prisma + BullMQ/Redis）与 `apps/mobile`（Flutter + Riverpod + GoRouter + Dio）。
 
 ## 项目入口
 
@@ -17,8 +17,35 @@
 - [产品迭代路线](docs/product/roadmap.md)：版本规划、前置门禁与切片状态。
 - [项目开发规范](docs/architecture/conventions.md)：设计分层、验收方式与工程质量要求。
 
-## 下一步
+## 本地开发环境与常用命令
 
-先审阅并确认顶层设计；完成真实场景的手动教学模拟并沉淀首批 Eval 种子；确认工程初始化所需技术决策并完成 I0 工程搭建。之后按迭代路线逐个编写并确认 L3 功能 Spec，再进入编码交付。
+### 1. 前置原生服务（macOS Homebrew）
 
-工程启动、测试命令及环境配置在初始化后补充到本文件，当前不预设不存在的命令或目录。
+```bash
+brew services start postgresql@18
+brew services start redis
+createdb scenetalk   # 首次创建本地数据库
+```
+
+### 2. 环境配置与初始化
+
+```bash
+cp .env.example .env
+pnpm install
+pnpm db:generate
+pnpm db:migrate
+pnpm db:seed
+```
+
+### 3. 启动与离线质量检查
+
+```bash
+# 启动服务端（默认 APP_ROLE=all，同时运行 API + BullMQ Worker；可设为 api 或 worker 独立启动）
+pnpm dev:server
+
+# 启动移动端
+cd apps/mobile && flutter run
+
+# 一键离线检查（服务端类型检查 + 单测 + Flutter 静态分析）
+pnpm check
+```
