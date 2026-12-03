@@ -1,0 +1,14 @@
+{
+  "name": "scenetalk",
+  "private": true,
+  "scripts": {
+    "dev:server": "pnpm --filter @scenetalk/server start:dev",
+    "build:server": "pnpm --filter @scenetalk/server build",
+    "check:server": "pnpm --filter @scenetalk/server check",
+    "check:mobile": "cd apps/mobile && flutter analyze",
+    "check": "pnpm check:server && pnpm check:mobile",
+    "db:generate": "pnpm --filter @scenetalk/server db:generate",
+    "db:migrate": "set -a && [ -f .env ] && . ./.env; set +a && pnpm --filter @scenetalk/server db:migrate",
+    "db:seed": "pnpm --filter @scenetalk/server db:seed"
+  }
+}
