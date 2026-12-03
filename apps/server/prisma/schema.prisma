@@ -13,15 +13,55 @@ enum LearningPathStatus {
   failed
 }
 
+enum LessonMaterialStatus {
+  pending
+  succeeded
+  failed
+}
+
+enum KnowledgeUsageSlot {
+  phrase
+  sentence
+  pattern
+}
+
+enum KnowledgeMasteryState {
+  unseen
+  exposed
+  assisted
+  independent
+  retained
+}
+
+enum LessonExpressionRole {
+  speaking
+  listening
+}
+
+enum LessonProgressStatus {
+  not_started
+  in_progress
+  completed
+}
+
+enum LessonSection {
+  overview
+  expressions
+  dialogue
+}
+
 model User {
-  id            String         @id @default(uuid()) @db.Uuid
-  email         String         @unique
-  passwordHash  String         @map("password_hash")
-  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
-  profile       UserProfile?
-  scenarios     Scenario[]
-  learningPaths LearningPath[]
+  id              String           @id @default(uuid()) @db.Uuid
+  email           String           @unique
+  passwordHash    String           @map("password_hash")
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  profile         UserProfile?
+  scenarios       Scenario[]
+  learningPaths   LearningPath[]
+  lessonMaterials LessonMaterial[]
+  knowledgeItems  KnowledgeItem[]
+  lessonProgress  LessonProgress[]
 
   @@map("users")
 }
@@ -90,17 +130,20 @@ model LearningModule {
 }
 
 model Lesson {
-  id                     String             @id @default(uuid()) @db.Uuid
-  pathId                 String             @map("path_id") @db.Uuid
-  moduleId               String?            @map("module_id") @db.Uuid
+  id                     String                @id @default(uuid()) @db.Uuid
+  pathId                 String                @map("path_id") @db.Uuid
+  moduleId               String?               @map("module_id") @db.Uuid
   title                  String
   summary                String
-  previewExpressionsJson Json               @default("[]") @map("preview_expressions_json")
-  sortOrder              Int                @map("sort_order")
-  archivedAt             DateTime?          @map("archived_at") @db.Timestamptz(6)
-  path                   LearningPath       @relation(fields: [pathId], references: [id], onDelete: Cascade)
-  module                 LearningModule?    @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  previewExpressionsJson Json                  @default("[]") @map("preview_expressions_json")
+  sortOrder              Int                   @map("sort_order")
+  archivedAt             DateTime?             @map("archived_at") @db.Timestamptz(6)
+  path                   LearningPath          @relation(fields: [pathId], references: [id], onDelete: Cascade)
+  module                 LearningModule?       @relation(fields: [moduleId], references: [id], onDelete: SetNull)
   communicationTask      CommunicationTask?
+  materials              LessonMaterial[]
+  knowledgeLinks         LessonKnowledgeItem[]
+  progress               LessonProgress[]
 
   @@index([pathId, sortOrder])
   @@map("lessons")
@@ -114,4 +157,80 @@ model CommunicationTask {
   lesson          Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
 
   @@map("communication_tasks")
+}
+
+model LessonMaterial {
+  id             String                @id @default(uuid()) @db.Uuid
+  lessonId       String                @map("lesson_id") @db.Uuid
+  userId         String                @map("user_id") @db.Uuid
+  version        Int
+  idempotencyKey String                @map("idempotency_key")
+  status         LessonMaterialStatus  @default(pending)
+  contentJson    Json?                 @map("content_json")
+  failureCode    String?               @map("failure_code")
+  failureMessage String?               @map("failure_message")
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lesson         Lesson                @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  knowledgeLinks LessonKnowledgeItem[]
+
+  @@unique([userId, lessonId, idempotencyKey])
+  @@index([lessonId, version])
+  @@map("lesson_materials")
+}
+
+model KnowledgeItem {
+  id             String                @id @default(uuid()) @db.Uuid
+  userId         String                @map("user_id") @db.Uuid
+  expression     String
+  normalizedText String                @map("normalized_text")
+  usageSlot      KnowledgeUsageSlot    @map("usage_slot")
+  meaningZh      String                @map("meaning_zh")
+  usageNote      String                @map("usage_note")
+  exampleEn      String                @map("example_en")
+  exampleZh      String                @map("example_zh")
+  masteryState   KnowledgeMasteryState @default(unseen) @map("mastery_state")
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonLinks    LessonKnowledgeItem[]
+
+  @@unique([userId, normalizedText, usageSlot])
+  @@index([userId, masteryState])
+  @@map("knowledge_items")
+}
+
+model LessonKnowledgeItem {
+  id              String               @id @default(uuid()) @db.Uuid
+  lessonId        String               @map("lesson_id") @db.Uuid
+  materialId      String               @map("material_id") @db.Uuid
+  knowledgeItemId String               @map("knowledge_item_id") @db.Uuid
+  groupTitle      String               @map("group_title")
+  role            LessonExpressionRole
+  sortOrder       Int                  @map("sort_order")
+  lesson          Lesson               @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  material        LessonMaterial       @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  knowledgeItem   KnowledgeItem        @relation(fields: [knowledgeItemId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, knowledgeItemId])
+  @@index([lessonId, sortOrder])
+  @@map("lesson_knowledge_items")
+}
+
+model LessonProgress {
+  id                 String               @id @default(uuid()) @db.Uuid
+  userId             String               @map("user_id") @db.Uuid
+  lessonId           String               @map("lesson_id") @db.Uuid
+  status             LessonProgressStatus @default(not_started)
+  lastSection        LessonSection        @default(expressions) @map("last_section")
+  checkedItemIdsJson Json                 @default("[]") @map("checked_item_ids_json")
+  completedAt        DateTime?            @map("completed_at") @db.Timestamptz(6)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson             Lesson               @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+  @@map("lesson_progress")
 }

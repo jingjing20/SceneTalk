@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../features/auth/auth_controller.dart';
 import '../features/auth/login_screen.dart';
 import '../features/health/health_screen.dart';
+import '../features/learning/lesson_learning_screen.dart';
 import '../features/scenario/create_scenario_screen.dart';
 import '../features/scenario/scenario_detail_screen.dart';
 import '../features/scenario/scenario_models.dart';
@@ -70,6 +71,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final scenarioId = state.pathParameters['scenarioId'] ?? '';
           return ScenarioDetailScreen(scenarioId: scenarioId);
+        },
+      ),
+      GoRoute(
+        path: '/lessons/:lessonId',
+        builder: (context, state) {
+          final lessonId = state.pathParameters['lessonId'] ?? '';
+          return LessonLearningScreen(lessonId: lessonId);
         },
       ),
       GoRoute(

@@ -6,6 +6,8 @@ import { QueueModule } from './infra/queue/queue.module';
 import { RedisModule } from './infra/redis/redis.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
+import { LearningModule } from './modules/learning/learning.module';
+import { LearningWorkerModule } from './modules/learning/learning-worker.module';
 import { ProfileModule } from './modules/profile/profile.module';
 import { ScenarioModule } from './modules/scenario/scenario.module';
 import { ScenarioWorkerModule } from './modules/scenario/scenario-worker.module';
@@ -15,10 +17,12 @@ export class AppModule {
   static forRoot(role: AppRole): DynamicModule {
     const apiModules =
       role === 'all' || role === 'api'
-        ? [HealthModule, AuthModule, ProfileModule, ScenarioModule]
+        ? [HealthModule, AuthModule, ProfileModule, ScenarioModule, LearningModule]
         : [];
     const workerModules =
-      role === 'all' || role === 'worker' ? [ScenarioWorkerModule] : [];
+      role === 'all' || role === 'worker'
+        ? [ScenarioWorkerModule, LearningWorkerModule]
+        : [];
 
     return {
       module: AppModule,

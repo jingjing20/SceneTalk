@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/network/api_client.dart';
@@ -315,164 +316,11 @@ class _ScenarioDetailScreenState extends ConsumerState<ScenarioDetailScreen>
     }
   }
 
-  void _showLessonPreviewSheet(LessonItem lesson, int orderNumber) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Lesson ${orderNumber.toString().padLeft(2, '0')}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.brandAccent,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                lesson.title,
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.inkPrimary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                lesson.summary,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: AppColors.inkSecondary,
-                  height: 1.5,
-                ),
-              ),
-              if (lesson.communicationTask != null) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceMuted,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '实战沟通目标',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.inkPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        lesson.communicationTask!.goalDescription,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.inkSecondary,
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        '达成标准',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.inkPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        lesson.communicationTask!.successCriteria,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.inkSecondary,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              if (lesson.previewExpressions.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                const Text(
-                  '核心表达预览',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.inkSecondary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: lesson.previewExpressions
-                      .map((expr) => _ExpressionPill(text: expr))
-                      .toList(),
-                ),
-              ],
-              const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.brandPrimarySoft,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.schedule_rounded,
-                      size: 18,
-                      color: AppColors.brandPrimary,
-                    ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        '单课教材、语音跟读与实战练习将在 I2 切片开放',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.brandPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+  Future<void> _openLesson(String lessonId) async {
+    await context.push('/lessons/$lessonId');
+    if (mounted) {
+      await _fetchDetail(silent: true);
+    }
   }
 
   @override
@@ -802,10 +650,7 @@ class _ScenarioDetailScreenState extends ConsumerState<ScenarioDetailScreen>
                     child: _LessonCard(
                       index: entry.key + 1,
                       lesson: entry.value,
-                      onTap: () => _showLessonPreviewSheet(
-                        entry.value,
-                        entry.key + 1,
-                      ),
+                      onTap: () => _openLesson(entry.value.id),
                     ),
                   ),
                 ),
@@ -878,7 +723,7 @@ class _ScenarioDetailScreenState extends ConsumerState<ScenarioDetailScreen>
             child: _LessonCard(
               index: currentOrder,
               lesson: lesson,
-              onTap: () => _showLessonPreviewSheet(lesson, currentOrder),
+              onTap: () => _openLesson(lesson.id),
             ),
           ),
         );
@@ -1154,13 +999,25 @@ class _LessonCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          lesson.title,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.inkPrimary,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                lesson.title,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.inkPrimary,
+                                ),
+                              ),
+                            ),
+                            if (lesson.progressStatus != 'not_started') ...[
+                              const SizedBox(width: 6),
+                              _LessonProgressBadge(
+                                status: lesson.progressStatus,
+                              ),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -1258,6 +1115,37 @@ class _ExpressionPill extends StatelessWidget {
           fontSize: 12,
           fontWeight: FontWeight.w500,
           color: AppColors.inkPrimary,
+        ),
+      ),
+    );
+  }
+}
+
+class _LessonProgressBadge extends StatelessWidget {
+  const _LessonProgressBadge({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, bg, fg) = switch (status) {
+      'completed' => ('已完成', AppColors.successBg, AppColors.successInk),
+      'in_progress' => ('学习中', AppColors.brandAccentSoft, AppColors.brandAccent),
+      _ => ('未开始', AppColors.surfaceMuted, AppColors.inkMuted),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: fg,
         ),
       ),
     );

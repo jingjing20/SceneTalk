@@ -1,0 +1,67 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/network/api_client.dart';
+import 'learning_models.dart';
+
+class LearningRepository {
+  LearningRepository(this._dio);
+
+  final Dio _dio;
+
+  Future<LessonMaterialResponse> fetchLessonMaterial(String lessonId) async {
+    try {
+      final response =
+          await _dio.get<Map<String, dynamic>>('/lessons/$lessonId/material');
+      return LessonMaterialResponse.fromJson(
+        response.data ?? const <String, dynamic>{},
+      );
+    } catch (error) {
+      throw parseApiError(error);
+    }
+  }
+
+  Future<void> generateMaterial({
+    required String lessonId,
+    required String idempotencyKey,
+    bool forceRegenerate = false,
+  }) async {
+    try {
+      await _dio.post<Map<String, dynamic>>(
+        '/lessons/$lessonId/material/generate',
+        data: {
+          'idempotencyKey': idempotencyKey,
+          'forceRegenerate': forceRegenerate,
+        },
+      );
+    } catch (error) {
+      throw parseApiError(error);
+    }
+  }
+
+  Future<LessonProgressData> updateProgress({
+    required String lessonId,
+    String? status,
+    String? lastSection,
+    List<String>? checkedItemIds,
+  }) async {
+    try {
+      final response = await _dio.patch<Map<String, dynamic>>(
+        '/lessons/$lessonId/progress',
+        data: {
+          'status': ?status,
+          'lastSection': ?lastSection,
+          'checkedItemIds': ?checkedItemIds,
+        },
+      );
+      return LessonProgressData.fromJson(
+        response.data ?? const <String, dynamic>{},
+      );
+    } catch (error) {
+      throw parseApiError(error);
+    }
+  }
+}
+
+final learningRepositoryProvider = Provider<LearningRepository>((ref) {
+  return LearningRepository(ref.watch(dioProvider));
+});
