@@ -7,12 +7,111 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum LearningPathStatus {
+  pending
+  succeeded
+  failed
+}
+
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  email        String   @unique
-  passwordHash String   @map("password_hash")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id            String         @id @default(uuid()) @db.Uuid
+  email         String         @unique
+  passwordHash  String         @map("password_hash")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  profile       UserProfile?
+  scenarios     Scenario[]
+  learningPaths LearningPath[]
 
   @@map("users")
+}
+
+model UserProfile {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @unique @map("user_id") @db.Uuid
+  selfAssessedLevel String   @default("beginner") @map("self_assessed_level")
+  learningGoal      String?  @map("learning_goal")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model Scenario {
+  id         String         @id @default(uuid()) @db.Uuid
+  userId     String         @map("user_id") @db.Uuid
+  title      String
+  rawInput   String         @map("raw_input")
+  presetCode String?        @map("preset_code")
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paths      LearningPath[]
+
+  @@index([userId, updatedAt])
+  @@map("scenarios")
+}
+
+model LearningPath {
+  id              String             @id @default(uuid()) @db.Uuid
+  scenarioId      String             @map("scenario_id") @db.Uuid
+  userId          String             @map("user_id") @db.Uuid
+  version         Int
+  idempotencyKey  String             @map("idempotency_key")
+  status          LearningPathStatus @default(pending)
+  assumptionsJson Json               @default("[]") @map("assumptions_json")
+  userFeedback    String?            @map("user_feedback")
+  failureCode     String?            @map("failure_code")
+  failureMessage  String?            @map("failure_message")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  scenario        Scenario           @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  modules         LearningModule[]
+  lessons         Lesson[]
+
+  @@unique([userId, scenarioId, idempotencyKey])
+  @@index([userId, idempotencyKey])
+  @@index([scenarioId, version])
+  @@map("learning_paths")
+}
+
+model LearningModule {
+  id        String       @id @default(uuid()) @db.Uuid
+  pathId    String       @map("path_id") @db.Uuid
+  title     String
+  sortOrder Int          @map("sort_order")
+  path      LearningPath @relation(fields: [pathId], references: [id], onDelete: Cascade)
+  lessons   Lesson[]
+
+  @@index([pathId, sortOrder])
+  @@map("learning_modules")
+}
+
+model Lesson {
+  id                     String             @id @default(uuid()) @db.Uuid
+  pathId                 String             @map("path_id") @db.Uuid
+  moduleId               String?            @map("module_id") @db.Uuid
+  title                  String
+  summary                String
+  previewExpressionsJson Json               @default("[]") @map("preview_expressions_json")
+  sortOrder              Int                @map("sort_order")
+  archivedAt             DateTime?          @map("archived_at") @db.Timestamptz(6)
+  path                   LearningPath       @relation(fields: [pathId], references: [id], onDelete: Cascade)
+  module                 LearningModule?    @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  communicationTask      CommunicationTask?
+
+  @@index([pathId, sortOrder])
+  @@map("lessons")
+}
+
+model CommunicationTask {
+  id              String @id @default(uuid()) @db.Uuid
+  lessonId        String @unique @map("lesson_id") @db.Uuid
+  goalDescription String @map("goal_description")
+  successCriteria String @map("success_criteria")
+  lesson          Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@map("communication_tasks")
 }

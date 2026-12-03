@@ -11,7 +11,8 @@
     "check": "pnpm typecheck && pnpm test",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "eval:scenario-plan": "tsx src/evals/run-scenario-plan-eval.ts"
   },
   "dependencies": {
     "@nestjs/bullmq": "^10.2.3",

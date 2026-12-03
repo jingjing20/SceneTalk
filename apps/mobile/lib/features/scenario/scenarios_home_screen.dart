@@ -1,0 +1,537 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../core/theme/app_theme.dart';
+import '../auth/auth_controller.dart';
+import '../profile/profile_provider.dart';
+import '../profile/profile_sheet.dart';
+import 'scenario_models.dart';
+import 'scenario_providers.dart';
+
+class ScenariosHomeScreen extends ConsumerWidget {
+  const ScenariosHomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final presetsAsync = ref.watch(scenarioPresetsProvider);
+    final scenariosAsync = ref.watch(scenarioListProvider);
+    final profileAsync = ref.watch(profileProvider);
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 20,
+        title: const Text(
+          'SceneTalk',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.4,
+          ),
+        ),
+        actions: [
+          profileAsync.when(
+            data: (profile) => Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: InkWell(
+                onTap: () => _openProfileSheet(context, profile),
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.brandPrimarySoft,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.tune_rounded,
+                        size: 14,
+                        color: AppColors.brandPrimary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        profile.levelLabel,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.brandPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            loading: () => const SizedBox.shrink(),
+            error: (_, _) => const SizedBox.shrink(),
+          ),
+          IconButton(
+            tooltip: '退出登录',
+            onPressed: () => ref.read(authControllerProvider.notifier).logout(),
+            icon: const Icon(
+              Icons.logout_rounded,
+              size: 20,
+              color: AppColors.inkSecondary,
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: RefreshIndicator(
+        color: AppColors.brandPrimary,
+        onRefresh: () async {
+          ref.invalidate(scenarioPresetsProvider);
+          ref.invalidate(scenarioListProvider);
+          await Future.wait([
+            ref.read(scenarioPresetsProvider.future),
+            ref.read(scenarioListProvider.future),
+          ]);
+        },
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 108),
+          children: [
+            const Text(
+              '高频场景快速开始',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: AppColors.inkPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              '点击预设一键预填，或直接创建任意真实沟通需求',
+              style: TextStyle(fontSize: 13, color: AppColors.inkSecondary),
+            ),
+            const SizedBox(height: 14),
+            presetsAsync.when(
+              data: (presets) => SizedBox(
+                height: 148,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: presets.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  itemBuilder: (context, index) {
+                    return _PresetCard(
+                      preset: presets[index],
+                      onTap: () => context.push(
+                        '/scenarios/new',
+                        extra: presets[index],
+                      ),
+                    );
+                  },
+                ),
+              ),
+              loading: () => const SizedBox(
+                height: 148,
+                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              ),
+              error: (error, _) => _InlineErrorCard(
+                message: error.toString(),
+                onRetry: () => ref.invalidate(scenarioPresetsProvider),
+              ),
+            ),
+            const SizedBox(height: 28),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  '我的学习场景',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkPrimary,
+                  ),
+                ),
+                scenariosAsync.maybeWhen(
+                  data: (list) => Text(
+                    '共 ${list.length} 个',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.inkMuted,
+                    ),
+                  ),
+                  orElse: () => const SizedBox.shrink(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            scenariosAsync.when(
+              data: (scenarios) {
+                if (scenarios.isEmpty) {
+                  return _EmptyScenarioCard(
+                    onCreate: () => context.push('/scenarios/new'),
+                  );
+                }
+                return Column(
+                  children: scenarios
+                      .map(
+                        (item) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _ScenarioCard(
+                            scenario: item,
+                            onTap: () => context.push('/scenarios/${item.id}'),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                );
+              },
+              loading: () => const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              ),
+              error: (error, _) => _InlineErrorCard(
+                message: error.toString(),
+                onRetry: () => ref.invalidate(scenarioListProvider),
+              ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+          decoration: const BoxDecoration(
+            color: AppColors.canvas,
+            border: Border(top: BorderSide(color: AppColors.border)),
+          ),
+          child: FilledButton.icon(
+            onPressed: () => context.push('/scenarios/new'),
+            icon: const Icon(Icons.add_rounded, size: 20),
+            label: const Text('创建自定义场景'),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openProfileSheet(BuildContext context, UserProfileData profile) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ProfileSheet(initial: profile),
+    );
+  }
+}
+
+class _PresetCard extends StatelessWidget {
+  const _PresetCard({required this.preset, required this.onTap});
+
+  final ScenarioPreset preset;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 204,
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppColors.brandPrimarySoft,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        _iconForPreset(preset.presetCode),
+                        size: 18,
+                        color: AppColors.brandPrimary,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceMuted,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        preset.category,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  preset.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  preset.defaultInput,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.inkSecondary,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  IconData _iconForPreset(String code) {
+    switch (code) {
+      case 'restaurant_ordering':
+        return Icons.restaurant_rounded;
+      case 'hotel_checkin':
+        return Icons.hotel_rounded;
+      case 'attraction_and_transit_tickets':
+        return Icons.confirmation_number_rounded;
+      default:
+        return Icons.chat_bubble_outline_rounded;
+    }
+  }
+}
+
+class _ScenarioCard extends StatelessWidget {
+  const _ScenarioCard({required this.scenario, required this.onTap});
+
+  final ScenarioSummary scenario;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            scenario.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.inkPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _StatusBadge(status: scenario.latestPathStatus),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.menu_book_rounded,
+                          size: 14,
+                          color: AppColors.inkMuted,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          scenario.latestPathStatus == 'succeeded'
+                              ? '${scenario.lessonCount} 节课程'
+                              : scenario.latestPathStatus == 'pending'
+                                  ? '路径规划中'
+                                  : '等待重新生成',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.inkSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Text(
+                          _formatTime(scenario.updatedAt),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.inkMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.inkMuted,
+                size: 20,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _formatTime(DateTime dateTime) {
+    final local = dateTime.toLocal();
+    final diff = DateTime.now().difference(local);
+    if (diff.inMinutes < 1) return '刚刚更新';
+    if (diff.inHours < 1) return '${diff.inMinutes} 分钟前';
+    if (diff.inDays < 1) return '${diff.inHours} 小时前';
+    return '${local.month}月${local.day}日';
+  }
+}
+
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({required this.status});
+
+  final String? status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, bg, fg) = switch (status) {
+      'succeeded' => ('已就绪', AppColors.successBg, AppColors.successInk),
+      'pending' => ('生成中', AppColors.warningBg, AppColors.warningInk),
+      'failed' => ('生成失败', AppColors.dangerBg, AppColors.dangerInk),
+      _ => ('待规划', AppColors.surfaceMuted, AppColors.inkSecondary),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: fg,
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyScenarioCard extends StatelessWidget {
+  const _EmptyScenarioCard({required this.onCreate});
+
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+        child: Column(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceMuted,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(
+                Icons.route_rounded,
+                color: AppColors.brandPrimary,
+                size: 24,
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              '还没有学习场景',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: AppColors.inkPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              '选一个上方高频预设，或者用自然语言描述你即将面对的英文沟通场景，AI 会拆解成可实战的课程路径。',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                color: AppColors.inkSecondary,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 18),
+            OutlinedButton(
+              onPressed: onCreate,
+              child: const Text('立即创建第一个场景'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InlineErrorCard extends StatelessWidget {
+  const _InlineErrorCard({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.dangerInk,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: onRetry,
+              child: const Text('重试'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
