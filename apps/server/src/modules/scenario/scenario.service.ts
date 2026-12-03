@@ -5,7 +5,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { LearningPathStatus } from '@prisma/client';
+import {
+  LearningPathStatus,
+  LessonMaterialStatus,
+  LessonProgressStatus,
+} from '@prisma/client';
 import { Queue } from 'bullmq';
 import { z } from 'zod';
 import { AiQuotaService } from '../../ai/ai-quota.service';
@@ -66,6 +70,8 @@ export interface LearningPathDetail {
     summary: string;
     sortOrder: number;
     previewExpressions: string[];
+    progressStatus: LessonProgressStatus;
+    hasMaterial: boolean;
     communicationTask: {
       id: string;
       goalDescription: string;
@@ -204,6 +210,16 @@ export class ScenarioService {
               orderBy: { sortOrder: 'asc' },
               include: {
                 communicationTask: true,
+                progress: {
+                  where: { userId },
+                  take: 1,
+                  select: { status: true },
+                },
+                materials: {
+                  where: { status: LessonMaterialStatus.succeeded },
+                  take: 1,
+                  select: { status: true },
+                },
               },
             },
           },
@@ -426,7 +442,19 @@ export class ScenarioService {
         lessons: {
           where: { archivedAt: null },
           orderBy: { sortOrder: 'asc' },
-          include: { communicationTask: true },
+          include: {
+            communicationTask: true,
+            progress: {
+              where: { userId },
+              take: 1,
+              select: { status: true },
+            },
+            materials: {
+              where: { status: LessonMaterialStatus.succeeded },
+              take: 1,
+              select: { status: true },
+            },
+          },
         },
       },
     });
@@ -487,6 +515,8 @@ export class ScenarioService {
       summary: string;
       sortOrder: number;
       previewExpressionsJson: unknown;
+      progress?: Array<{ status: LessonProgressStatus }>;
+      materials?: Array<{ status: LessonMaterialStatus }>;
       communicationTask: {
         id: string;
         goalDescription: string;
@@ -521,6 +551,8 @@ export class ScenarioService {
               (item): item is string => typeof item === 'string',
             )
           : [],
+        progressStatus: lesson.progress?.[0]?.status ?? LessonProgressStatus.not_started,
+        hasMaterial: (lesson.materials?.length ?? 0) > 0,
         communicationTask: lesson.communicationTask
           ? {
               id: lesson.communicationTask.id,

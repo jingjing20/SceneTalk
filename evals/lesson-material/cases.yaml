@@ -1,0 +1,39 @@
+- id: beginner_restaurant_seating
+  selfAssessedLevel: beginner
+  scenarioTitle: "餐厅点餐英语实战"
+  scenarioRawInput: "餐厅点餐"
+  lessonTitle: "入座、饮品与争取看菜单时间"
+  lessonSummary: "进店说明用餐人数、点饮品并礼貌请求多看几分钟菜单"
+  goalDescription: "向服务员说明人数、点一杯普通饮用水并礼貌表示需要再看一会儿菜单"
+  successCriteria: "能听懂服务员询问人数和饮品，并用自然短句回应"
+  notes: "简单初级生活课，检验日常自然口语与避坑提示"
+
+- id: beginner_japan_immigration
+  selfAssessedLevel: beginner
+  scenarioTitle: "日本机场入境与购票英语"
+  scenarioRawInput: "下周去日本旅游，只需要机场过关和买车票，零基础"
+  lessonTitle: "入境审查：回答基本问题"
+  lessonSummary: "在入境窗口用最简单英语说明旅游目的、停留时间和住宿地点"
+  goalDescription: "听懂入境官基本问题并用短句准确回答来访目的、天数和酒店"
+  successCriteria: "能识别 purpose / how long / stay 关键词并清晰答复"
+  notes: "零基础旅行课，表达必须短小易记、不堆砌难词"
+
+- id: intermediate_frontend_interview
+  selfAssessedLevel: intermediate
+  scenarioTitle: "海外前端面试：微前端重构项目陈述"
+  scenarioRawInput: "我想准备海外前端工程师面试，重点介绍我的微前端架构重构项目并应对技术追问"
+  lessonTitle: "30秒项目定位与重构动机"
+  lessonSummary: "用简洁英文交代项目规模、个人职责以及从单体拆分为微前端的业务痛点"
+  goalDescription: "在 30-45 秒内向面试官讲清项目背景、角色和重构动机，并回应第一轮追问"
+  successCriteria: "逻辑清晰、专业术语准确、避免中式冗长翻译"
+  notes: "复杂中级职场课，检验专业技术表达与面试官追问听辨"
+
+- id: intermediate_pm_demo_feedback
+  selfAssessedLevel: intermediate
+  scenarioTitle: "向美国 PM 演示新版结账流程"
+  scenarioRawInput: "给美国 PM demo 新版 checkout flow 并收集 feedback"
+  lessonTitle: "演示异常边界并收集优先级反馈"
+  lessonSummary: "展示支付失败和地址校验等异常路径，并引导 PM 给出可执行反馈"
+  goalDescription: "在远程会议中清晰演示 2 个异常场景，并用开放式问题收集 PM 意见与优先级"
+  successCriteria: "表达自然得体，能接住 PM 的直接反馈并确认后续行动"
+  notes: "中英混杂输入演化出的职场演示课，检验远程协作口语地道度"

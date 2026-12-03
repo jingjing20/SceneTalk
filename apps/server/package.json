@@ -12,7 +12,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
-    "eval:scenario-plan": "tsx src/evals/run-scenario-plan-eval.ts"
+    "eval:scenario-plan": "tsx src/evals/run-scenario-plan-eval.ts",
+    "eval:lesson-material": "tsx src/evals/run-lesson-material-eval.ts"
   },
   "dependencies": {
     "@nestjs/bullmq": "^10.2.3",

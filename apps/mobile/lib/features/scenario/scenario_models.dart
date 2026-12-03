@@ -96,6 +96,8 @@ class LessonItem {
     required this.summary,
     required this.sortOrder,
     required this.previewExpressions,
+    required this.progressStatus,
+    required this.hasMaterial,
     required this.communicationTask,
   });
 
@@ -105,6 +107,8 @@ class LessonItem {
   final String summary;
   final int sortOrder;
   final List<String> previewExpressions;
+  final String progressStatus;
+  final bool hasMaterial;
   final CommunicationTaskItem? communicationTask;
 
   factory LessonItem.fromJson(Map<String, dynamic> json) {
@@ -117,6 +121,8 @@ class LessonItem {
       summary: json['summary']?.toString() ?? '',
       sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 1,
       previewExpressions: rawExpressions.map((e) => e.toString()).toList(),
+      progressStatus: json['progressStatus']?.toString() ?? 'not_started',
+      hasMaterial: json['hasMaterial'] == true,
       communicationTask:
           rawTask != null ? CommunicationTaskItem.fromJson(rawTask) : null,
     );
@@ -133,6 +139,8 @@ class LessonItem {
       summary: summary,
       sortOrder: sortOrder ?? this.sortOrder,
       previewExpressions: previewExpressions,
+      progressStatus: progressStatus,
+      hasMaterial: hasMaterial,
       communicationTask: communicationTask,
     );
   }
