@@ -33,3 +33,4 @@ apps/mobile/android/local.properties
 logs/
 *.log
 tmp/
+evals/**/latest-report.md

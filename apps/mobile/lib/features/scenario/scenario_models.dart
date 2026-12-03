@@ -1,0 +1,234 @@
+class ScenarioPreset {
+  const ScenarioPreset({
+    required this.presetCode,
+    required this.title,
+    required this.defaultInput,
+    required this.category,
+  });
+
+  final String presetCode;
+  final String title;
+  final String defaultInput;
+  final String category;
+
+  factory ScenarioPreset.fromJson(Map<String, dynamic> json) {
+    return ScenarioPreset(
+      presetCode: json['presetCode']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      defaultInput: json['defaultInput']?.toString() ?? '',
+      category: json['category']?.toString() ?? '',
+    );
+  }
+}
+
+class ScenarioSummary {
+  const ScenarioSummary({
+    required this.id,
+    required this.title,
+    required this.latestPathStatus,
+    required this.lessonCount,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String title;
+  final String? latestPathStatus;
+  final int lessonCount;
+  final DateTime updatedAt;
+
+  factory ScenarioSummary.fromJson(Map<String, dynamic> json) {
+    return ScenarioSummary(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      latestPathStatus: json['latestPathStatus']?.toString(),
+      lessonCount: (json['lessonCount'] as num?)?.toInt() ?? 0,
+      updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
+          DateTime.now(),
+    );
+  }
+}
+
+class CommunicationTaskItem {
+  const CommunicationTaskItem({
+    required this.id,
+    required this.goalDescription,
+    required this.successCriteria,
+  });
+
+  final String id;
+  final String goalDescription;
+  final String successCriteria;
+
+  factory CommunicationTaskItem.fromJson(Map<String, dynamic> json) {
+    return CommunicationTaskItem(
+      id: json['id']?.toString() ?? '',
+      goalDescription: json['goalDescription']?.toString() ?? '',
+      successCriteria: json['successCriteria']?.toString() ?? '',
+    );
+  }
+}
+
+class LearningModuleItem {
+  const LearningModuleItem({
+    required this.id,
+    required this.title,
+    required this.sortOrder,
+  });
+
+  final String id;
+  final String title;
+  final int sortOrder;
+
+  factory LearningModuleItem.fromJson(Map<String, dynamic> json) {
+    return LearningModuleItem(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 1,
+    );
+  }
+}
+
+class LessonItem {
+  const LessonItem({
+    required this.id,
+    required this.moduleId,
+    required this.title,
+    required this.summary,
+    required this.sortOrder,
+    required this.previewExpressions,
+    required this.communicationTask,
+  });
+
+  final String id;
+  final String? moduleId;
+  final String title;
+  final String summary;
+  final int sortOrder;
+  final List<String> previewExpressions;
+  final CommunicationTaskItem? communicationTask;
+
+  factory LessonItem.fromJson(Map<String, dynamic> json) {
+    final rawExpressions = json['previewExpressions'] as List<dynamic>? ?? [];
+    final rawTask = json['communicationTask'] as Map<String, dynamic>?;
+    return LessonItem(
+      id: json['id']?.toString() ?? '',
+      moduleId: json['moduleId']?.toString(),
+      title: json['title']?.toString() ?? '',
+      summary: json['summary']?.toString() ?? '',
+      sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 1,
+      previewExpressions: rawExpressions.map((e) => e.toString()).toList(),
+      communicationTask:
+          rawTask != null ? CommunicationTaskItem.fromJson(rawTask) : null,
+    );
+  }
+
+  LessonItem copyWith({
+    String? title,
+    int? sortOrder,
+  }) {
+    return LessonItem(
+      id: id,
+      moduleId: moduleId,
+      title: title ?? this.title,
+      summary: summary,
+      sortOrder: sortOrder ?? this.sortOrder,
+      previewExpressions: previewExpressions,
+      communicationTask: communicationTask,
+    );
+  }
+}
+
+class LearningPathDetail {
+  const LearningPathDetail({
+    required this.id,
+    required this.version,
+    required this.status,
+    required this.assumptions,
+    required this.failureCode,
+    required this.failureMessage,
+    required this.modules,
+    required this.lessons,
+  });
+
+  final String id;
+  final int version;
+  final String status;
+  final List<String> assumptions;
+  final String? failureCode;
+  final String? failureMessage;
+  final List<LearningModuleItem> modules;
+  final List<LessonItem> lessons;
+
+  bool get isPending => status == 'pending';
+  bool get isSucceeded => status == 'succeeded';
+  bool get isFailed => status == 'failed';
+
+  factory LearningPathDetail.fromJson(Map<String, dynamic> json) {
+    final rawAssumptions = json['assumptions'] as List<dynamic>? ?? [];
+    final rawModules = json['modules'] as List<dynamic>? ?? [];
+    final rawLessons = json['lessons'] as List<dynamic>? ?? [];
+    return LearningPathDetail(
+      id: json['id']?.toString() ?? '',
+      version: (json['version'] as num?)?.toInt() ?? 1,
+      status: json['status']?.toString() ?? 'pending',
+      assumptions: rawAssumptions.map((e) => e.toString()).toList(),
+      failureCode: json['failureCode']?.toString(),
+      failureMessage: json['failureMessage']?.toString(),
+      modules: rawModules
+          .whereType<Map<String, dynamic>>()
+          .map(LearningModuleItem.fromJson)
+          .toList(),
+      lessons: rawLessons
+          .whereType<Map<String, dynamic>>()
+          .map(LessonItem.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class ScenarioDetail {
+  const ScenarioDetail({
+    required this.id,
+    required this.title,
+    required this.rawInput,
+    required this.presetCode,
+    required this.currentPath,
+  });
+
+  final String id;
+  final String title;
+  final String rawInput;
+  final String? presetCode;
+  final LearningPathDetail? currentPath;
+
+  factory ScenarioDetail.fromJson(Map<String, dynamic> json) {
+    final rawPath = json['currentPath'] as Map<String, dynamic>?;
+    return ScenarioDetail(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      rawInput: json['rawInput']?.toString() ?? '',
+      presetCode: json['presetCode']?.toString(),
+      currentPath: rawPath != null ? LearningPathDetail.fromJson(rawPath) : null,
+    );
+  }
+}
+
+class CreateScenarioResponse {
+  const CreateScenarioResponse({
+    required this.scenarioId,
+    required this.pathId,
+    required this.status,
+  });
+
+  final String scenarioId;
+  final String pathId;
+  final String status;
+
+  factory CreateScenarioResponse.fromJson(Map<String, dynamic> json) {
+    return CreateScenarioResponse(
+      scenarioId: json['scenarioId']?.toString() ?? '',
+      pathId: json['pathId']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'pending',
+    );
+  }
+}

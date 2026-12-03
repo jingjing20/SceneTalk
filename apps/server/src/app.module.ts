@@ -6,12 +6,19 @@ import { QueueModule } from './infra/queue/queue.module';
 import { RedisModule } from './infra/redis/redis.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
+import { ProfileModule } from './modules/profile/profile.module';
+import { ScenarioModule } from './modules/scenario/scenario.module';
+import { ScenarioWorkerModule } from './modules/scenario/scenario-worker.module';
 
 @Module({})
 export class AppModule {
   static forRoot(role: AppRole): DynamicModule {
-    const apiModules = role === 'all' || role === 'api' ? [HealthModule, AuthModule] : [];
-    const workerModules: DynamicModule['imports'] = [];
+    const apiModules =
+      role === 'all' || role === 'api'
+        ? [HealthModule, AuthModule, ProfileModule, ScenarioModule]
+        : [];
+    const workerModules =
+      role === 'all' || role === 'worker' ? [ScenarioWorkerModule] : [];
 
     return {
       module: AppModule,
