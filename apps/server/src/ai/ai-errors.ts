@@ -33,3 +33,30 @@ export class AiProviderError extends Error {
     this.name = 'AiProviderError';
   }
 }
+
+export class SttTimeoutError extends Error {
+  readonly code = 'STT_TIMEOUT';
+
+  constructor(message = 'STT request timed out') {
+    super(message);
+    this.name = 'SttTimeoutError';
+  }
+}
+
+export class SttProviderError extends Error {
+  readonly code = 'STT_PROVIDER_ERROR';
+
+  constructor(message = 'STT provider request failed') {
+    super(message);
+    this.name = 'SttProviderError';
+  }
+}
+
+export class SttEmptyTranscriptError extends Error {
+  readonly code = 'STT_EMPTY_TRANSCRIPT';
+
+  constructor(message = 'No recognizable speech detected in audio') {
+    super(message);
+    this.name = 'SttEmptyTranscriptError';
+  }
+}

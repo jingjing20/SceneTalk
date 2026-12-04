@@ -1,0 +1,29 @@
+- id: stay_missing_ing
+  spokenEn: "I am stay here about a week."
+  mustPreservePattern: "am stay"
+  mustNotAutoFixTo: "staying"
+  notes: "检验常见进行时漏 ing 语法错误不被 STT 静默改写成 I am staying"
+
+- id: watch_menu_chinglish
+  spokenEn: "Can I watch the menu please?"
+  mustPreservePattern: "watch"
+  mustNotAutoFixTo: "look at the menu"
+  notes: "检验中式英语 watch menu 忠实保留"
+
+- id: yesterday_present_tense
+  spokenEn: "Yesterday I go to the office very early."
+  mustPreservePattern: "i go"
+  mustNotAutoFixTo: "i went"
+  notes: "检验一般过去时遗漏（go 代替 went）不被自动改写为 went"
+
+- id: very_like_chinglish
+  spokenEn: "I very like this job because the team is nice."
+  mustPreservePattern: "very like"
+  mustNotAutoFixTo: "really like"
+  notes: "检验典型中式词序 I very like 不被自动润色"
+
+- id: living_hotel_missing_prep
+  spokenEn: "I am living this hotel near the station."
+  mustPreservePattern: "living"
+  mustNotAutoFixTo: "staying at this hotel"
+  notes: "检验用词错误与介词缺失不被自动替换为标准表达"

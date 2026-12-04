@@ -5,6 +5,7 @@ import { PrismaModule } from './infra/prisma/prisma.module';
 import { QueueModule } from './infra/queue/queue.module';
 import { RedisModule } from './infra/redis/redis.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { ConversationModule } from './modules/conversation/conversation.module';
 import { HealthModule } from './modules/health/health.module';
 import { LearningModule } from './modules/learning/learning.module';
 import { LearningWorkerModule } from './modules/learning/learning-worker.module';
@@ -17,7 +18,14 @@ export class AppModule {
   static forRoot(role: AppRole): DynamicModule {
     const apiModules =
       role === 'all' || role === 'api'
-        ? [HealthModule, AuthModule, ProfileModule, ScenarioModule, LearningModule]
+        ? [
+            HealthModule,
+            AuthModule,
+            ProfileModule,
+            ScenarioModule,
+            LearningModule,
+            ConversationModule,
+          ]
         : [];
     const workerModules =
       role === 'all' || role === 'worker'
