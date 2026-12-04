@@ -11,6 +11,7 @@
     "db:migrate": "set -a && [ -f .env ] && . ./.env; set +a && pnpm --filter @scenetalk/server db:migrate",
     "db:seed": "pnpm --filter @scenetalk/server db:seed",
     "eval:scenario-plan": "pnpm --filter @scenetalk/server eval:scenario-plan",
-    "eval:lesson-material": "pnpm --filter @scenetalk/server eval:lesson-material"
+    "eval:lesson-material": "pnpm --filter @scenetalk/server eval:lesson-material",
+    "eval:active-practice": "pnpm --filter @scenetalk/server eval:active-practice"
   }
 }

@@ -30,6 +30,7 @@
 | --- | --- | --- | --- |
 | I1 | 场景创建与路径生成 | [create-and-plan.md](modules/scenario/features/create-and-plan.md) | `approved` |
 | I2 | 课程教材生成、TTS 播放与学习进度 | [lesson-material.md](modules/learning/features/lesson-material.md) | `approved` |
+| I3 | 主动练习、语义纠错与作答证据落库 | [active-practice.md](modules/learning/features/active-practice.md) | `approved` |
 
 重要且跨模块的架构决策记录在 `docs/decisions/`（ADR）。`modules/` 与 `decisions/` 当前仅为路径约定，随迭代按需建立。
 

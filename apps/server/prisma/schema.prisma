@@ -50,6 +50,43 @@ enum LessonSection {
   dialogue
 }
 
+enum PracticeSetStatus {
+  pending
+  succeeded
+  failed
+}
+
+enum PracticeItemType {
+  speaking_recall
+  listening_response
+}
+
+enum EvidenceSourceType {
+  practice
+  conversation
+  review
+}
+
+enum AssistanceLevel {
+  none
+  hint
+  full_reference
+}
+
+enum EvidenceOutcome {
+  pass
+  partial
+  fail
+}
+
+enum ErrorCategory {
+  grammar
+  word_choice
+  chinglish
+  missing_info
+  tone
+}
+
 model User {
   id              String           @id @default(uuid()) @db.Uuid
   email           String           @unique
@@ -62,6 +99,9 @@ model User {
   lessonMaterials LessonMaterial[]
   knowledgeItems  KnowledgeItem[]
   lessonProgress  LessonProgress[]
+  practiceSets    PracticeSet[]
+  evidenceRecords EvidenceRecord[]
+  errorRecords    ErrorRecord[]
 
   @@map("users")
 }
@@ -144,17 +184,21 @@ model Lesson {
   materials              LessonMaterial[]
   knowledgeLinks         LessonKnowledgeItem[]
   progress               LessonProgress[]
+  practiceSets           PracticeSet[]
+  evidenceRecords        EvidenceRecord[]
+  errorRecords           ErrorRecord[]
 
   @@index([pathId, sortOrder])
   @@map("lessons")
 }
 
 model CommunicationTask {
-  id              String @id @default(uuid()) @db.Uuid
-  lessonId        String @unique @map("lesson_id") @db.Uuid
-  goalDescription String @map("goal_description")
-  successCriteria String @map("success_criteria")
-  lesson          Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  id              String           @id @default(uuid()) @db.Uuid
+  lessonId        String           @unique @map("lesson_id") @db.Uuid
+  goalDescription String           @map("goal_description")
+  successCriteria String           @map("success_criteria")
+  lesson          Lesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  evidenceRecords EvidenceRecord[]
 
   @@map("communication_tasks")
 }
@@ -195,6 +239,9 @@ model KnowledgeItem {
   updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
   user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   lessonLinks    LessonKnowledgeItem[]
+  practiceItems  PracticeItem[]
+  evidenceRecords EvidenceRecord[]
+  errorRecords   ErrorRecord[]
 
   @@unique([userId, normalizedText, usageSlot])
   @@index([userId, masteryState])
@@ -233,4 +280,90 @@ model LessonProgress {
 
   @@unique([userId, lessonId])
   @@map("lesson_progress")
+}
+
+model PracticeSet {
+  id             String            @id @default(uuid()) @db.Uuid
+  lessonId       String            @map("lesson_id") @db.Uuid
+  userId         String            @map("user_id") @db.Uuid
+  version        Int
+  idempotencyKey String            @map("idempotency_key")
+  status         PracticeSetStatus @default(pending)
+  failureCode    String?           @map("failure_code")
+  failureMessage String?           @map("failure_message")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lesson         Lesson            @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items          PracticeItem[]
+
+  @@unique([userId, lessonId, idempotencyKey])
+  @@index([lessonId, version])
+  @@map("practice_sets")
+}
+
+model PracticeItem {
+  id                String           @id @default(uuid()) @db.Uuid
+  practiceSetId     String           @map("practice_set_id") @db.Uuid
+  knowledgeItemId   String?          @map("knowledge_item_id") @db.Uuid
+  itemType          PracticeItemType @map("item_type")
+  sortOrder         Int              @map("sort_order")
+  promptZh          String           @map("prompt_zh")
+  partnerLineEn     String?          @map("partner_line_en")
+  hintKeywordsJson  Json             @default("[]") @map("hint_keywords_json")
+  hintPattern       String           @map("hint_pattern")
+  referenceAnswerEn String           @map("reference_answer_en")
+  practiceSet       PracticeSet      @relation(fields: [practiceSetId], references: [id], onDelete: Cascade)
+  knowledgeItem     KnowledgeItem?   @relation(fields: [knowledgeItemId], references: [id], onDelete: SetNull)
+  evidenceRecords   EvidenceRecord[]
+
+  @@index([practiceSetId, sortOrder])
+  @@map("practice_items")
+}
+
+model EvidenceRecord {
+  id                  String             @id @default(uuid()) @db.Uuid
+  userId              String             @map("user_id") @db.Uuid
+  lessonId            String?            @map("lesson_id") @db.Uuid
+  communicationTaskId String?            @map("communication_task_id") @db.Uuid
+  knowledgeItemId     String?            @map("knowledge_item_id") @db.Uuid
+  practiceItemId      String?            @map("practice_item_id") @db.Uuid
+  idempotencyKey      String             @map("idempotency_key")
+  sourceType          EvidenceSourceType @map("source_type")
+  assistanceLevel     AssistanceLevel    @map("assistance_level")
+  userAnswer          String             @map("user_answer")
+  outcome             EvidenceOutcome
+  feedbackJson        Json               @map("feedback_json")
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson              Lesson?            @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  communicationTask   CommunicationTask? @relation(fields: [communicationTaskId], references: [id], onDelete: SetNull)
+  knowledgeItem       KnowledgeItem?     @relation(fields: [knowledgeItemId], references: [id], onDelete: SetNull)
+  practiceItem        PracticeItem?      @relation(fields: [practiceItemId], references: [id], onDelete: SetNull)
+  errorRecords        ErrorRecord[]
+
+  @@unique([userId, practiceItemId, idempotencyKey])
+  @@index([userId, knowledgeItemId, createdAt])
+  @@index([userId, lessonId, createdAt])
+  @@map("evidence_records")
+}
+
+model ErrorRecord {
+  id              String         @id @default(uuid()) @db.Uuid
+  userId          String         @map("user_id") @db.Uuid
+  evidenceId      String         @map("evidence_id") @db.Uuid
+  lessonId        String?        @map("lesson_id") @db.Uuid
+  knowledgeItemId String?        @map("knowledge_item_id") @db.Uuid
+  errorCategory   ErrorCategory  @map("error_category")
+  wrongText       String         @map("wrong_text")
+  correctedText   String         @map("corrected_text")
+  reasonZh        String         @map("reason_zh")
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  evidence        EvidenceRecord @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+  lesson          Lesson?        @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  knowledgeItem   KnowledgeItem? @relation(fields: [knowledgeItemId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("error_records")
 }
