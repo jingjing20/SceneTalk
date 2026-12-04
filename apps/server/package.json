@@ -16,7 +16,8 @@
     "eval:lesson-material": "tsx src/evals/run-lesson-material-eval.ts",
     "eval:active-practice": "tsx src/evals/run-active-practice-eval.ts",
     "eval:stt-verbatim": "tsx src/evals/run-stt-verbatim-eval.ts",
-    "eval:voice-roleplay": "tsx src/evals/run-voice-roleplay-eval.ts"
+    "eval:voice-roleplay": "tsx src/evals/run-voice-roleplay-eval.ts",
+    "eval:review-prompt": "tsx src/evals/run-review-prompt-eval.ts"
   },
   "dependencies": {
     "@nestjs/bullmq": "^10.2.3",

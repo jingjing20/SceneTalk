@@ -5,6 +5,8 @@ import '../../core/theme/app_theme.dart';
 import '../auth/auth_controller.dart';
 import '../profile/profile_provider.dart';
 import '../profile/profile_sheet.dart';
+import '../review/review_models.dart';
+import '../review/review_repository.dart';
 import 'scenario_models.dart';
 import 'scenario_providers.dart';
 
@@ -16,6 +18,7 @@ class ScenariosHomeScreen extends ConsumerWidget {
     final presetsAsync = ref.watch(scenarioPresetsProvider);
     final scenariosAsync = ref.watch(scenarioListProvider);
     final profileAsync = ref.watch(profileProvider);
+    final reviewSummaryAsync = ref.watch(reviewSummaryProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -86,14 +89,30 @@ class ScenariosHomeScreen extends ConsumerWidget {
         onRefresh: () async {
           ref.invalidate(scenarioPresetsProvider);
           ref.invalidate(scenarioListProvider);
+          ref.invalidate(reviewSummaryProvider);
           await Future.wait([
             ref.read(scenarioPresetsProvider.future),
             ref.read(scenarioListProvider.future),
+            ref.read(reviewSummaryProvider.future),
           ]);
         },
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 108),
           children: [
+            reviewSummaryAsync.when(
+              data: (summary) => Padding(
+                padding: const EdgeInsets.only(bottom: 22),
+                child: _TodayReviewCard(
+                  summary: summary,
+                  onOpenReview: () async {
+                    await context.push('/review');
+                    ref.invalidate(reviewSummaryProvider);
+                  },
+                ),
+              ),
+              loading: () => const SizedBox.shrink(),
+              error: (_, _) => const SizedBox.shrink(),
+            ),
             const Text(
               '高频场景快速开始',
               style: TextStyle(
@@ -174,7 +193,10 @@ class ScenariosHomeScreen extends ConsumerWidget {
                           padding: const EdgeInsets.only(bottom: 12),
                           child: _ScenarioCard(
                             scenario: item,
-                            onTap: () => context.push('/scenarios/${item.id}'),
+                            onTap: () async {
+                              await context.push('/scenarios/${item.id}');
+                              ref.invalidate(reviewSummaryProvider);
+                            },
                           ),
                         ),
                       )
@@ -530,6 +552,135 @@ class _InlineErrorCard extends StatelessWidget {
               child: const Text('重试'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TodayReviewCard extends StatelessWidget {
+  const _TodayReviewCard({
+    required this.summary,
+    required this.onOpenReview,
+  });
+
+  final ReviewSummaryData summary;
+  final VoidCallback onOpenReview;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasDue = summary.dueCount > 0;
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpenReview,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: hasDue
+                          ? AppColors.warningBg
+                          : AppColors.successBg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      hasDue
+                          ? Icons.refresh_rounded
+                          : Icons.verified_outlined,
+                      size: 19,
+                      color: hasDue
+                          ? AppColors.warningInk
+                          : AppColors.successInk,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          hasDue
+                              ? '今日待复习 ${summary.dueCount} 条表达'
+                              : '今日复习与掌握概况',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.inkPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '独立掌握 ${summary.masteredCount} · 辅助待验证 ${summary.assistedCount} · 总计 ${summary.totalKnowledgeCount}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: hasDue
+                          ? AppColors.brandPrimary
+                          : AppColors.surfaceMuted,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Text(
+                      hasDue ? '开始复习' : '查看',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: hasDue ? Colors.white : AppColors.inkPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (summary.topDueItems.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: summary.topDueItems.take(2).map((item) {
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.canvas,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Text(
+                        '${item.expression} · ${reviewPriorityLabel(item.priorityReason)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.inkSecondary,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

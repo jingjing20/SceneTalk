@@ -7,6 +7,7 @@ import { OpenAiCompatibleLlmClient } from './openai-compatible-llm.client';
 import { OpenAiCompatibleSttClient } from './openai-compatible-stt.client';
 import { PracticeEvaluatorService } from './practice-evaluator.service';
 import { PracticeSetGeneratorService } from './practice-set-generator.service';
+import { ReviewPromptGeneratorService } from './review-prompt-generator.service';
 import { ScenarioPlanGeneratorService } from './scenario-plan-generator.service';
 import { STT_CLIENT_TOKEN } from './stt-client.interface';
 
@@ -19,6 +20,7 @@ import { STT_CLIENT_TOKEN } from './stt-client.interface';
     PracticeSetGeneratorService,
     PracticeEvaluatorService,
     ConversationCoachService,
+    ReviewPromptGeneratorService,
     {
       provide: LLM_CLIENT_TOKEN,
       useClass: OpenAiCompatibleLlmClient,
@@ -37,6 +39,7 @@ import { STT_CLIENT_TOKEN } from './stt-client.interface';
     PracticeSetGeneratorService,
     PracticeEvaluatorService,
     ConversationCoachService,
+    ReviewPromptGeneratorService,
   ],
 })
 export class AiModule {}

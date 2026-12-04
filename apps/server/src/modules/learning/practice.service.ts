@@ -12,7 +12,6 @@ import {
   ErrorCategory,
   EvidenceOutcome,
   EvidenceSourceType,
-  KnowledgeMasteryState,
   LessonMaterialStatus,
   PracticeItemType,
   PracticeSetStatus,
@@ -24,6 +23,7 @@ import { AiInvalidOutputError, AiTimeoutError } from '../../ai/ai-errors';
 import { AiQuotaService } from '../../ai/ai-quota.service';
 import { PracticeEvaluatorService } from '../../ai/practice-evaluator.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { MasteryDerivationService } from '../review/mastery-derivation.service';
 import {
   PRACTICE_SET_QUEUE,
   PracticeSetJobPayload,
@@ -103,6 +103,7 @@ export class PracticeService {
     private readonly prisma: PrismaService,
     private readonly aiQuota: AiQuotaService,
     private readonly evaluator: PracticeEvaluatorService,
+    private readonly masteryDerivation: MasteryDerivationService,
     @InjectQueue(PRACTICE_SET_QUEUE)
     private readonly practiceQueue: Queue<PracticeSetJobPayload>,
   ) {}
@@ -475,16 +476,11 @@ export class PracticeService {
       }
 
       if (item.knowledgeItemId) {
-        await tx.knowledgeItem.updateMany({
-          where: {
-            userId,
-            id: item.knowledgeItemId,
-            masteryState: KnowledgeMasteryState.unseen,
-          },
-          data: {
-            masteryState: KnowledgeMasteryState.exposed,
-          },
-        });
+        await this.masteryDerivation.recomputeKnowledgeItem(
+          tx,
+          userId,
+          item.knowledgeItemId,
+        );
       }
 
       return evidence;

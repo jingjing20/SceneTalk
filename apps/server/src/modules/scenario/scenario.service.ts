@@ -6,6 +6,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AssistanceLevel,
+  EvidenceOutcome,
+  EvidenceSourceType,
   LearningPathStatus,
   LessonMaterialStatus,
   LessonProgressStatus,
@@ -14,6 +17,10 @@ import { Queue } from 'bullmq';
 import { z } from 'zod';
 import { AiQuotaService } from '../../ai/ai-quota.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import {
+  deriveTaskMastery,
+  TaskMasteryStatus,
+} from '../review/mastery-rules';
 import {
   createScenarioSchema,
   patchPathSchema,
@@ -72,6 +79,7 @@ export interface LearningPathDetail {
     previewExpressions: string[];
     progressStatus: LessonProgressStatus;
     hasMaterial: boolean;
+    taskMastery: TaskMasteryStatus;
     communicationTask: {
       id: string;
       goalDescription: string;
@@ -209,7 +217,20 @@ export class ScenarioService {
               where: { archivedAt: null },
               orderBy: { sortOrder: 'asc' },
               include: {
-                communicationTask: true,
+                communicationTask: {
+                  include: {
+                    evidenceRecords: {
+                      where: {
+                        userId,
+                        sourceType: EvidenceSourceType.conversation,
+                      },
+                      select: {
+                        outcome: true,
+                        assistanceLevel: true,
+                      },
+                    },
+                  },
+                },
                 progress: {
                   where: { userId },
                   take: 1,
@@ -521,6 +542,10 @@ export class ScenarioService {
         id: string;
         goalDescription: string;
         successCriteria: string;
+        evidenceRecords?: Array<{
+          outcome: EvidenceOutcome;
+          assistanceLevel: AssistanceLevel;
+        }>;
       } | null;
     }>;
   }): LearningPathDetail {
@@ -553,6 +578,9 @@ export class ScenarioService {
           : [],
         progressStatus: lesson.progress?.[0]?.status ?? LessonProgressStatus.not_started,
         hasMaterial: (lesson.materials?.length ?? 0) > 0,
+        taskMastery: lesson.communicationTask
+          ? deriveTaskMastery(lesson.communicationTask.evidenceRecords ?? [])
+          : 'not_practiced',
         communicationTask: lesson.communicationTask
           ? {
               id: lesson.communicationTask.id,

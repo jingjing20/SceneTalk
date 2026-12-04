@@ -151,19 +151,23 @@ describe('ConversationService (I4)', () => {
     const sttClient = {
       transcribe: jest.fn(),
     };
+    const masteryDerivation = {
+      recomputeKnowledgeItem: jest.fn().mockResolvedValue(null),
+    };
 
     const service = new ConversationService(
       prisma,
       aiQuota as any,
       coach as any,
+      masteryDerivation as any,
       sttClient,
     );
 
-    return { prisma, aiQuota, coach, sttClient, service };
+    return { prisma, aiQuota, coach, sttClient, masteryDerivation, service };
   };
 
-  it('monotonically tracks highestAssistanceLevel (hint -> none stays hint) and writes Evidence + ErrorRecord without promoting to independent', async () => {
-    const { prisma, coach, service } = createDeps();
+  it('monotonically tracks highestAssistanceLevel (hint -> none stays hint) and writes Evidence + ErrorRecord and recomputes mastery', async () => {
+    const { prisma, coach, masteryDerivation, service } = createDeps();
     const session = makeSessionFixture();
 
     prisma.conversationSession.findFirst.mockImplementation(() =>
@@ -258,16 +262,11 @@ describe('ConversationService (I4)', () => {
       }),
     );
     expect(prisma.errorRecord.create).toHaveBeenCalledTimes(1);
-    expect(prisma.knowledgeItem.updateMany).toHaveBeenCalledWith({
-      where: {
-        userId: USER_A,
-        id: { in: [KNOWLEDGE_ID] },
-        masteryState: KnowledgeMasteryState.unseen,
-      },
-      data: {
-        masteryState: KnowledgeMasteryState.exposed,
-      },
-    });
+    expect(masteryDerivation.recomputeKnowledgeItem).toHaveBeenCalledWith(
+      prisma,
+      USER_A,
+      KNOWLEDGE_ID,
+    );
   });
 
   it('enforces idempotency on duplicate submitTurn and duplicate finishConversation without calling model twice', async () => {
@@ -459,7 +458,7 @@ describe('ConversationService (I4)', () => {
   });
 
   it('returns 502 AI_INVALID_OUTPUT and writes no dirty evidence when evaluation fails schema twice', async () => {
-    const { prisma, aiQuota, sttClient } = createDeps();
+    const { prisma, aiQuota, sttClient, masteryDerivation } = createDeps();
     const invalidLlm = {
       completeJson: jest.fn().mockResolvedValue({
         content: JSON.stringify({
@@ -476,6 +475,7 @@ describe('ConversationService (I4)', () => {
       prisma,
       aiQuota as any,
       realCoach,
+      masteryDerivation as any,
       sttClient,
     );
 

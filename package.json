@@ -14,6 +14,7 @@
     "eval:lesson-material": "pnpm --filter @scenetalk/server eval:lesson-material",
     "eval:active-practice": "pnpm --filter @scenetalk/server eval:active-practice",
     "eval:stt-verbatim": "pnpm --filter @scenetalk/server eval:stt-verbatim",
-    "eval:voice-roleplay": "pnpm --filter @scenetalk/server eval:voice-roleplay"
+    "eval:voice-roleplay": "pnpm --filter @scenetalk/server eval:voice-roleplay",
+    "eval:review-prompt": "pnpm --filter @scenetalk/server eval:review-prompt"
   }
 }

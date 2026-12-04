@@ -1,0 +1,48 @@
+- id: beginner_passport_handover
+  selfAssessedLevel: beginner
+  expression: "Here is my passport."
+  usageSlot: sentence
+  meaningZh: "这是我的护照。"
+  usageNote: "递交证件时自然说，避免只说一个单词 Passport。"
+  exampleEn: "Here is my passport and my arrival card."
+  sourceLessonTitle: "入境审查：回答基本问题"
+  notes: "初级日常整句变体复验：不能泄露英文原句，换个微情境（如酒店前台/租车柜台递证件）"
+
+- id: past_chinglish_error_targeting
+  selfAssessedLevel: beginner
+  expression: "Could we have a few more minutes to look at the menu?"
+  usageSlot: sentence
+  meaningZh: "能再给我们几分钟看菜单吗？"
+  usageNote: "表示看菜单用 look at the menu，不要中式直译成 watch menu。"
+  exampleEn: "Could we have a few more minutes to look at the menu?"
+  sourceLessonTitle: "餐厅点餐：请求稍后点菜"
+  latestErrorWrong: "could we have a few more minutes to watch menu"
+  latestErrorCorrected: "Could we have a few more minutes to look at the menu?"
+  latestErrorReason: "看菜单习惯用 look at the menu，不用 watch。"
+  notes: "针对历史中式英语错误出变化语境题，且 promptZh 不得泄露 look at the menu"
+
+- id: intermediate_interview_pattern
+  selfAssessedLevel: intermediate
+  expression: "be responsible for"
+  usageSlot: pattern
+  meaningZh: "负责……"
+  usageNote: "后接名词或动名词（doing），如 be responsible for building..."
+  exampleEn: "I am responsible for maintaining the checkout API."
+  sourceLessonTitle: "英文面试：介绍核心工作职责"
+  latestErrorWrong: "I was responsible for split the monolith"
+  latestErrorCorrected: "I was responsible for splitting the monolith"
+  latestErrorReason: "介词 for 后需接动名词 splitting，不能接动词原形。"
+  notes: "中级面试句型：设计新项目背景且不泄露 be responsible for"
+
+- id: stay_duration_listening_check
+  selfAssessedLevel: beginner
+  expression: "I'm staying here for a week."
+  usageSlot: sentence
+  meaningZh: "我将在这里停留一周。"
+  usageNote: "短期停留用 stay，不要用 live；持续时长前加 for。"
+  exampleEn: "I'm staying here for a week."
+  sourceLessonTitle: "入境审查：回答停留时间"
+  latestErrorWrong: "I am stay here about a week"
+  latestErrorCorrected: "I'm staying here for about a week"
+  latestErrorReason: "am 后不能直接接原形 stay，需用进行时 staying 并补介词 for。"
+  notes: "验证变化天数与微情境，避免照抄原句"

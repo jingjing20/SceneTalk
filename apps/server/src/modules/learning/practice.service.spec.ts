@@ -22,6 +22,7 @@ import { LlmClient } from '../../ai/llm-client.interface';
 import { PracticeEvaluatorService } from '../../ai/practice-evaluator.service';
 import { PracticeSetGeneratorService } from '../../ai/practice-set-generator.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { MasteryDerivationService } from '../review/mastery-derivation.service';
 import { PracticeSetExecutorService } from './practice-set.executor';
 import { PracticeSetJobPayload } from './practice-set.queue';
 import { PracticeService } from './practice.service';
@@ -335,6 +336,20 @@ function createInMemoryPracticePrisma(opts: {
         evidenceRecords.set(record.id, record);
         return record;
       },
+      findMany: async ({
+        where,
+      }: {
+        where: { userId: string; knowledgeItemId: string; sourceType: { in: EvidenceSourceType[] } };
+      }) => {
+        return Array.from(evidenceRecords.values())
+          .filter(
+            (e) =>
+              e.userId === where.userId &&
+              e.knowledgeItemId === where.knowledgeItemId &&
+              where.sourceType.in.includes(e.sourceType),
+          )
+          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      },
     },
     errorRecord: {
       create: async ({ data }: { data: Omit<StoredError, 'id' | 'createdAt'> }) => {
@@ -346,8 +361,30 @@ function createInMemoryPracticePrisma(opts: {
         errorRecords.set(record.id, record);
         return record;
       },
+      findMany: async () => [],
     },
     knowledgeItem: {
+      findFirst: async ({ where }: { where: { id: string; userId: string } }) => {
+        const existing = knowledgeItems.get(where.id);
+        if (!existing || existing.userId !== where.userId) return null;
+        return {
+          ...existing,
+          _count: { lessonLinks: 1 },
+        };
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: { masteryState: KnowledgeMasteryState };
+      }) => {
+        const existing = knowledgeItems.get(where.id);
+        if (existing) {
+          knowledgeItems.set(where.id, { ...existing, masteryState: data.masteryState });
+        }
+        return knowledgeItems.get(where.id);
+      },
       updateMany: async ({
         where,
         data,
@@ -464,10 +501,14 @@ describe('Active Practice I3 Acceptance Criteria [auto]', () => {
     const llmClient: LlmClient = { completeJson: llmMock };
     const setGenerator = new PracticeSetGeneratorService(llmClient);
     const evaluator = new PracticeEvaluatorService(llmClient);
+    const masteryDerivation = new MasteryDerivationService(
+      prisma as unknown as PrismaService,
+    );
     const service = new PracticeService(
       prisma as unknown as PrismaService,
       aiQuota,
       evaluator,
+      masteryDerivation,
       queue,
     );
     const executor = new PracticeSetExecutorService(
@@ -578,7 +619,7 @@ describe('Active Practice I3 Acceptance Criteria [auto]', () => {
     );
   });
 
-  it('AC4: full_reference pass records assistanceLevel accurately and caps KnowledgeItem at exposed', async () => {
+  it('AC4: full_reference pass records assistanceLevel accurately and caps KnowledgeItem at assisted (never independent)', async () => {
     const passEvalJson = JSON.stringify({
       outcome: 'pass',
       overallFeedback: '复述准确清晰，下次可以尝试不看参考自己说。',
@@ -608,7 +649,7 @@ describe('Active Practice I3 Acceptance Criteria [auto]', () => {
 
     expect(attempt.assistanceLevel).toBe(AssistanceLevel.full_reference);
     expect(prisma.knowledgeItems.get(k1)?.masteryState).toBe(
-      KnowledgeMasteryState.exposed,
+      KnowledgeMasteryState.assisted,
     );
   });
 
