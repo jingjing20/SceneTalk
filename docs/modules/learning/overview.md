@@ -17,7 +17,7 @@ module: learning
 | 功能 | 所属迭代 | 对应 Spec |
 | --- | --- | --- |
 | 课程教材生成、TTS 播放与学习进度 | I2 | [lesson-material.md](features/lesson-material.md) |
-| 主动回忆、句型替换与语义纠错练习 | I3 | 按需建档 |
+| 主动练习、语义纠错与作答证据落库 | I3 | [active-practice.md](features/active-practice.md) |
 
 ## 3. 核心业务流程与数据归属
 

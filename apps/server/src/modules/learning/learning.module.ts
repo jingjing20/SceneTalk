@@ -4,14 +4,20 @@ import { AuthModule } from '../auth/auth.module';
 import { LearningController } from './learning.controller';
 import { LearningService } from './learning.service';
 import { LESSON_MATERIAL_QUEUE } from './lesson-material.queue';
+import { PRACTICE_SET_QUEUE } from './practice-set.queue';
+import { PracticeController } from './practice.controller';
+import { PracticeService } from './practice.service';
 
 @Module({
   imports: [
     AuthModule,
-    BullModule.registerQueue({ name: LESSON_MATERIAL_QUEUE }),
+    BullModule.registerQueue(
+      { name: LESSON_MATERIAL_QUEUE },
+      { name: PRACTICE_SET_QUEUE },
+    ),
   ],
-  controllers: [LearningController],
-  providers: [LearningService],
-  exports: [LearningService],
+  controllers: [LearningController, PracticeController],
+  providers: [LearningService, PracticeService],
+  exports: [LearningService, PracticeService],
 })
 export class LearningModule {}

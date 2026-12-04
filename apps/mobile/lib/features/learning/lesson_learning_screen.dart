@@ -984,41 +984,27 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
           color: AppColors.canvas,
           border: Border(top: BorderSide(color: AppColors.border)),
         ),
-        child: isCompleted
-            ? Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.successBg,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.check_circle_rounded,
-                          size: 16,
-                          color: AppColors.successInk,
-                        ),
-                        SizedBox(width: 6),
-                        Text(
-                          '已完成',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.successInk,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  _tts.stop();
+                  context.push('/lessons/${widget.lessonId}/practice');
+                },
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  side: const BorderSide(color: AppColors.brandPrimary),
+                  foregroundColor: AppColors.brandPrimary,
+                ),
+                icon: const Icon(Icons.edit_note_rounded, size: 19),
+                label: const Text('主动练习'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: isCompleted
+                  ? FilledButton.icon(
                       onPressed: () {
                         if (nextLessonId != null && nextLessonId.isNotEmpty) {
                           context.pushReplacement('/lessons/$nextLessonId');
@@ -1026,28 +1012,29 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
                           context.pop();
                         }
                       },
-                      child: Text(
+                      icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                      label: Text(
                         nextLessonId != null && nextLessonId.isNotEmpty
-                            ? '继续学习下一课'
-                            : '返回课程路径',
+                            ? '继续下一课'
+                            : '已完成·返回',
                       ),
+                    )
+                  : FilledButton(
+                      onPressed: _savingCompletion ? null : _completeLesson,
+                      child: _savingCompletion
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('完成本课学习'),
                     ),
-                  ),
-                ],
-              )
-            : FilledButton(
-                onPressed: _savingCompletion ? null : _completeLesson,
-                child: _savingCompletion
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text('完成本课学习'),
-              ),
+            ),
+          ],
+        ),
       ),
     );
   }
