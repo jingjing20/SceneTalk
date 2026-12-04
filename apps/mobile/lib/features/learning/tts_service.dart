@@ -23,23 +23,28 @@ class TtsService {
       await _tts.setVolume(1.0);
       await _tts.setPitch(1.0);
       await _tts.awaitSpeakCompletion(true);
-      if (!kIsWeb && Platform.isIOS) {
-        await _tts.setSharedInstance(true);
-        await _tts.setIosAudioCategory(
-          IosTextToSpeechAudioCategory.playback,
-          [
-            IosTextToSpeechAudioCategoryOptions.allowBluetooth,
-            IosTextToSpeechAudioCategoryOptions.allowBluetoothA2DP,
-            IosTextToSpeechAudioCategoryOptions.defaultToSpeaker,
-          ],
-          IosTextToSpeechAudioMode.spokenAudio,
-        );
-      }
+      await _ensureIosPlaybackCategory();
       await _applyRate();
       _initialized = true;
     } catch (_) {
       // Non-fatal: individual speak calls report graceful failure if TTS is unavailable.
     }
+  }
+
+  Future<void> _ensureIosPlaybackCategory() async {
+    if (kIsWeb || !Platform.isIOS) return;
+    try {
+      await _tts.setSharedInstance(true);
+      await _tts.setIosAudioCategory(
+        IosTextToSpeechAudioCategory.playback,
+        [
+          IosTextToSpeechAudioCategoryOptions.allowBluetooth,
+          IosTextToSpeechAudioCategoryOptions.allowBluetoothA2DP,
+          IosTextToSpeechAudioCategoryOptions.defaultToSpeaker,
+        ],
+        IosTextToSpeechAudioMode.spokenAudio,
+      );
+    } catch (_) {}
   }
 
   Future<void> setSpeed(SpeechSpeed speed) async {
@@ -67,6 +72,7 @@ class TtsService {
     final session = _playbackSession;
     await _tts.stop();
     if (session != _playbackSession) return;
+    await _ensureIosPlaybackCategory();
     await _applyRate();
     await _tts.speak(text);
   }

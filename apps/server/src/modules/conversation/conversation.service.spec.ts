@@ -1,0 +1,554 @@
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  AssistanceLevel,
+  ConversationSessionStatus,
+  ConversationSpeaker,
+  EvidenceOutcome,
+  EvidenceSourceType,
+  KnowledgeMasteryState,
+} from '@prisma/client';
+import {
+  AiInvalidOutputError,
+  AiTimeoutError,
+  SttEmptyTranscriptError,
+  SttProviderError,
+} from '../../ai/ai-errors';
+import { ConversationCoachService } from '../../ai/conversation-coach.service';
+import { MAX_AUDIO_BYTES } from './conversation.dto';
+import { ConversationService } from './conversation.service';
+
+const USER_A = '11111111-1111-4111-8111-111111111111';
+const USER_B = '22222222-2222-4222-8222-222222222222';
+const LESSON_ID = '33333333-3333-4333-8333-333333333333';
+const TASK_ID = '44444444-4444-4444-8444-444444444444';
+const SESSION_ID = '55555555-5555-4555-8555-555555555555';
+const KNOWLEDGE_ID = '66666666-6666-4666-8666-666666666666';
+const EVIDENCE_ID = '77777777-7777-4777-8777-777777777777';
+const IDEM_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const IDEM_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const IDEM_3 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const IDEM_FINISH = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+function makeLessonFixture() {
+  return {
+    id: LESSON_ID,
+    title: '入境审查：回答基本问题',
+    summary: '回答旅行目的与停留时间',
+    previewExpressionsJson: ["I'm here for sightseeing."],
+    communicationTask: {
+      id: TASK_ID,
+      goalDescription: '向官员说明旅行目的与停留天数',
+      successCriteria: '说清目的和停留时间',
+    },
+    path: {
+      userId: USER_A,
+      scenario: { title: '日本旅游机场过关' },
+      user: { profile: { selfAssessedLevel: 'beginner' } },
+    },
+    materials: [
+      {
+        knowledgeLinks: [
+          {
+            knowledgeItem: {
+              id: KNOWLEDGE_ID,
+              expression: "I'm staying here for a week.",
+              meaningZh: '我将在这里停留一周。',
+            },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function makeSessionFixture(overrides: Record<string, unknown> = {}) {
+  const now = new Date('2026-12-04T03:00:00.000Z');
+  return {
+    id: SESSION_ID,
+    userId: USER_A,
+    lessonId: LESSON_ID,
+    communicationTaskId: TASK_ID,
+    idempotencyKey: IDEM_1,
+    status: ConversationSessionStatus.active,
+    partnerRole: 'Immigration Officer',
+    sceneContextZh: '你在机场入境窗口回答官员问题。',
+    maxTurns: 8,
+    turnCount: 0,
+    highestAssistanceLevel: AssistanceLevel.none,
+    summaryFeedbackJson: null,
+    evidenceId: null,
+    startedAt: now,
+    completedAt: null,
+    createdAt: now,
+    updatedAt: now,
+    communicationTask: makeLessonFixture().communicationTask,
+    lesson: makeLessonFixture(),
+    turns: [
+      {
+        id: '88888888-8888-4888-8888-888888888880',
+        sessionId: SESSION_ID,
+        turnIndex: 0,
+        speaker: ConversationSpeaker.assistant,
+        textEn: 'Hello, what is the purpose of your visit?',
+        translationZh: '您好，您此行的目的是什么？',
+        inputMode: null,
+        assistanceLevel: null,
+        idempotencyKey: null,
+        sttDurationMs: null,
+        coachHintJson: {
+          hintKeywords: ['sightseeing', 'vacation'],
+          hintPattern: 'I am here for ...',
+          fullReferenceEn: "I'm here for sightseeing.",
+        },
+        createdAt: now,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe('ConversationService (I4)', () => {
+  const createDeps = () => {
+    const prisma: any = {
+      lesson: { findFirst: jest.fn() },
+      conversationSession: {
+        findUnique: jest.fn(),
+        findFirst: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+      },
+      conversationTurn: {
+        create: jest.fn(),
+      },
+      evidenceRecord: {
+        create: jest.fn(),
+      },
+      errorRecord: {
+        create: jest.fn(),
+      },
+      knowledgeItem: {
+        updateMany: jest.fn(),
+      },
+      $transaction: jest.fn(),
+    };
+    prisma.$transaction.mockImplementation(async (cb: (tx: any) => Promise<unknown>) =>
+      cb(prisma),
+    );
+
+    const aiQuota = { assertAndConsume: jest.fn().mockResolvedValue(undefined) };
+    const coach = {
+      generateOpening: jest.fn(),
+      generateReply: jest.fn(),
+      evaluateSession: jest.fn(),
+    };
+    const sttClient = {
+      transcribe: jest.fn(),
+    };
+
+    const service = new ConversationService(
+      prisma,
+      aiQuota as any,
+      coach as any,
+      sttClient,
+    );
+
+    return { prisma, aiQuota, coach, sttClient, service };
+  };
+
+  it('monotonically tracks highestAssistanceLevel (hint -> none stays hint) and writes Evidence + ErrorRecord without promoting to independent', async () => {
+    const { prisma, coach, service } = createDeps();
+    const session = makeSessionFixture();
+
+    prisma.conversationSession.findFirst.mockImplementation(() =>
+      Promise.resolve({ ...session, turns: [...session.turns] }),
+    );
+
+    coach.generateReply.mockResolvedValue({
+      replyEn: 'Great! How long will you be staying in Japan?',
+      translationZh: '太好了！您将在日本停留多久？',
+      taskGoalReached: false,
+      shouldWrapUp: false,
+      nextTurnAssist: {
+        hintKeywords: ['stay', 'one week'],
+        hintPattern: 'I will stay for ...',
+        fullReferenceEn: "I'm staying here for one week.",
+      },
+    });
+
+    let turnSeq = 1;
+    prisma.conversationTurn.create.mockImplementation(async ({ data }: any) => {
+      const created = {
+        id: `88888888-8888-4888-8888-88888888880${turnSeq++}`,
+        ...data,
+        createdAt: new Date('2026-12-04T03:01:00.000Z'),
+      };
+      session.turns.push(created);
+      return created;
+    });
+
+    prisma.conversationSession.update.mockImplementation(async ({ data }: any) => {
+      Object.assign(session, data);
+      return { ...session };
+    });
+
+    // Turn 1 with hint
+    const first = await service.submitTurn(USER_A, SESSION_ID, {
+      textEn: 'I am here for sightseeing.',
+      inputMode: 'voice',
+      assistanceLevel: 'hint',
+      sttDurationMs: 1800,
+      idempotencyKey: IDEM_1,
+    });
+    expect(first.session.turnCount).toBe(1);
+    expect(first.session.highestAssistanceLevel).toBe(AssistanceLevel.hint);
+
+    // Turn 2 with none -> highestAssistanceLevel must stay hint
+    const second = await service.submitTurn(USER_A, SESSION_ID, {
+      textEn: 'I am stay here about a week.',
+      inputMode: 'voice',
+      assistanceLevel: 'none',
+      sttDurationMs: 1500,
+      idempotencyKey: IDEM_2,
+    });
+    expect(second.session.turnCount).toBe(2);
+    expect(second.session.highestAssistanceLevel).toBe(AssistanceLevel.hint);
+
+    // Finish session
+    coach.evaluateSession.mockResolvedValue({
+      outcome: 'partial',
+      overallFeedback: '目的与停留天数表达清晰，注意 stay 的时态。',
+      strengths: ['能够听懂官员提问并直接给出核心信息。'],
+      corrections: [
+        {
+          category: 'grammar',
+          originalSegment: 'I am stay here about a week',
+          suggestedSegment: "I'm staying here for about a week",
+          reasonZh: 'be 动词后需用现在进行时 staying，并补上介词 for。',
+          knowledgeItemId: KNOWLEDGE_ID,
+        },
+      ],
+    });
+    prisma.evidenceRecord.create.mockResolvedValue({ id: EVIDENCE_ID });
+    prisma.errorRecord.create.mockResolvedValue({ id: 'err-1' });
+    prisma.knowledgeItem.updateMany.mockResolvedValue({ count: 1 });
+
+    const finished = await service.finishConversation(USER_A, SESSION_ID, {
+      idempotencyKey: IDEM_FINISH,
+    });
+
+    expect(finished.status).toBe(ConversationSessionStatus.completed);
+    expect(finished.highestAssistanceLevel).toBe(AssistanceLevel.hint);
+    expect(finished.evidenceId).toBe(EVIDENCE_ID);
+    expect(prisma.evidenceRecord.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sourceType: EvidenceSourceType.conversation,
+          assistanceLevel: AssistanceLevel.hint,
+          communicationTaskId: TASK_ID,
+          conversationSessionId: SESSION_ID,
+          outcome: EvidenceOutcome.partial,
+        }),
+      }),
+    );
+    expect(prisma.errorRecord.create).toHaveBeenCalledTimes(1);
+    expect(prisma.knowledgeItem.updateMany).toHaveBeenCalledWith({
+      where: {
+        userId: USER_A,
+        id: { in: [KNOWLEDGE_ID] },
+        masteryState: KnowledgeMasteryState.unseen,
+      },
+      data: {
+        masteryState: KnowledgeMasteryState.exposed,
+      },
+    });
+  });
+
+  it('enforces idempotency on duplicate submitTurn and duplicate finishConversation without calling model twice', async () => {
+    const { prisma, coach, service } = createDeps();
+    const now = new Date('2026-12-04T03:02:00.000Z');
+    const existingSession = makeSessionFixture({
+      turnCount: 1,
+      highestAssistanceLevel: AssistanceLevel.none,
+      turns: [
+        ...makeSessionFixture().turns,
+        {
+          id: 'u-1',
+          sessionId: SESSION_ID,
+          turnIndex: 1,
+          speaker: ConversationSpeaker.user,
+          textEn: 'Sightseeing for five days.',
+          translationZh: null,
+          inputMode: 'text',
+          assistanceLevel: AssistanceLevel.none,
+          idempotencyKey: IDEM_1,
+          sttDurationMs: null,
+          coachHintJson: null,
+          createdAt: now,
+        },
+        {
+          id: 'a-2',
+          sessionId: SESSION_ID,
+          turnIndex: 2,
+          speaker: ConversationSpeaker.assistant,
+          textEn: 'Enjoy your trip!',
+          translationZh: '祝您旅途愉快！',
+          inputMode: null,
+          assistanceLevel: null,
+          idempotencyKey: null,
+          sttDurationMs: null,
+          coachHintJson: {
+            hintKeywords: ['thank you', 'bye'],
+            hintPattern: 'Thank you ...',
+            fullReferenceEn: 'Thank you very much!',
+          },
+          createdAt: now,
+        },
+      ],
+    });
+    prisma.conversationSession.findFirst.mockResolvedValue(existingSession);
+
+    const replayTurn = await service.submitTurn(USER_A, SESSION_ID, {
+      textEn: 'Sightseeing for five days.',
+      inputMode: 'text',
+      assistanceLevel: 'none',
+      idempotencyKey: IDEM_1,
+    });
+    expect(replayTurn.userTurn.id).toBe('u-1');
+    expect(replayTurn.assistantTurn.id).toBe('a-2');
+    expect(coach.generateReply).not.toHaveBeenCalled();
+
+    // Duplicate finish on already completed session
+    const completedSession = makeSessionFixture({
+      status: ConversationSessionStatus.completed,
+      evidenceId: EVIDENCE_ID,
+      completedAt: now,
+      summaryFeedbackJson: {
+        outcome: EvidenceOutcome.pass,
+        overallFeedback: '沟通顺畅自然。',
+        strengths: ['表达清晰。'],
+        corrections: [],
+      },
+    });
+    prisma.conversationSession.findFirst.mockResolvedValue(completedSession);
+
+    const replayFinish = await service.finishConversation(USER_A, SESSION_ID, {
+      idempotencyKey: IDEM_FINISH,
+    });
+    expect(replayFinish.evidenceId).toBe(EVIDENCE_ID);
+    expect(coach.evaluateSession).not.toHaveBeenCalled();
+    expect(prisma.evidenceRecord.create).not.toHaveBeenCalled();
+  });
+
+  it('preserves existing session intact when STT fails/empty or LLM reply fails', async () => {
+    const { prisma, coach, sttClient, service } = createDeps();
+    prisma.conversationSession.findFirst.mockResolvedValue(makeSessionFixture());
+
+    sttClient.transcribe.mockRejectedValueOnce(new SttEmptyTranscriptError());
+    await expect(
+      service.transcribeAudio(USER_A, SESSION_ID, {
+        buffer: Buffer.from('fake-audio'),
+        originalname: 'clip.m4a',
+        mimetype: 'audio/mp4',
+        size: 10,
+      }),
+    ).rejects.toMatchObject({ status: HttpStatus.UNPROCESSABLE_ENTITY });
+
+    sttClient.transcribe.mockRejectedValueOnce(new SttProviderError('down'));
+    await expect(
+      service.transcribeAudio(USER_A, SESSION_ID, {
+        buffer: Buffer.from('fake-audio'),
+        originalname: 'clip.m4a',
+        mimetype: 'audio/mp4',
+        size: 10,
+      }),
+    ).rejects.toMatchObject({ status: HttpStatus.BAD_GATEWAY });
+
+    coach.generateReply.mockRejectedValueOnce(new AiTimeoutError());
+    await expect(
+      service.submitTurn(USER_A, SESSION_ID, {
+        textEn: 'I am here for sightseeing.',
+        inputMode: 'voice',
+        assistanceLevel: 'none',
+        idempotencyKey: IDEM_3,
+      }),
+    ).rejects.toMatchObject({ status: HttpStatus.GATEWAY_TIMEOUT });
+
+    expect(prisma.conversationTurn.create).not.toHaveBeenCalled();
+    expect(prisma.conversationSession.update).not.toHaveBeenCalled();
+  });
+
+  it('enforces maxTurns=8 limit and validates audio file size/type', async () => {
+    const { prisma, coach, sttClient, service } = createDeps();
+    prisma.conversationSession.findFirst.mockResolvedValue(
+      makeSessionFixture({ turnCount: 8, maxTurns: 8 }),
+    );
+
+    await expect(
+      service.submitTurn(USER_A, SESSION_ID, {
+        textEn: 'One more question please.',
+        inputMode: 'text',
+        assistanceLevel: 'none',
+        idempotencyKey: IDEM_3,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(coach.generateReply).not.toHaveBeenCalled();
+
+    prisma.conversationSession.findFirst.mockResolvedValue({
+      id: SESSION_ID,
+      status: ConversationSessionStatus.active,
+    });
+    await expect(
+      service.transcribeAudio(USER_A, SESSION_ID, {
+        buffer: Buffer.alloc(16),
+        originalname: 'huge.m4a',
+        mimetype: 'audio/mp4',
+        size: MAX_AUDIO_BYTES + 1,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.transcribeAudio(USER_A, SESSION_ID, {
+        buffer: Buffer.from('not-audio'),
+        originalname: 'notes.txt',
+        mimetype: 'text/plain',
+        size: 9,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(sttClient.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('isolates resources across users with 404 on all endpoints', async () => {
+    const { prisma, service } = createDeps();
+    prisma.lesson.findFirst.mockResolvedValue(null);
+    prisma.conversationSession.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.getLatestConversation(USER_B, LESSON_ID),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.startConversation(USER_B, LESSON_ID, { idempotencyKey: IDEM_1 }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.transcribeAudio(USER_B, SESSION_ID, {
+        buffer: Buffer.from('abc'),
+        originalname: 'a.m4a',
+        mimetype: 'audio/mp4',
+        size: 3,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.submitTurn(USER_B, SESSION_ID, {
+        textEn: 'Hello there',
+        inputMode: 'text',
+        assistanceLevel: 'none',
+        idempotencyKey: IDEM_2,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.finishConversation(USER_B, SESSION_ID, {
+        idempotencyKey: IDEM_FINISH,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('returns 502 AI_INVALID_OUTPUT and writes no dirty evidence when evaluation fails schema twice', async () => {
+    const { prisma, aiQuota, sttClient } = createDeps();
+    const invalidLlm = {
+      completeJson: jest.fn().mockResolvedValue({
+        content: JSON.stringify({
+          outcome: 'partial',
+          overallFeedback: '部分达成但未提供纠错。',
+          strengths: ['尝试回应了问题。'],
+          corrections: [],
+        }),
+        model: 'fake-llm',
+      }),
+    };
+    const realCoach = new ConversationCoachService(invalidLlm);
+    const service = new ConversationService(
+      prisma,
+      aiQuota as any,
+      realCoach,
+      sttClient,
+    );
+
+    const sessionWithOneTurn = makeSessionFixture({
+      turnCount: 1,
+      turns: [
+        ...makeSessionFixture().turns,
+        {
+          id: 'u-1',
+          sessionId: SESSION_ID,
+          turnIndex: 1,
+          speaker: ConversationSpeaker.user,
+          textEn: 'I am stay here.',
+          translationZh: null,
+          inputMode: 'voice',
+          assistanceLevel: AssistanceLevel.none,
+          idempotencyKey: IDEM_1,
+          sttDurationMs: 1200,
+          coachHintJson: null,
+          createdAt: new Date(),
+        },
+      ],
+    });
+    prisma.conversationSession.findFirst.mockResolvedValue(sessionWithOneTurn);
+
+    await expect(
+      service.finishConversation(USER_A, SESSION_ID, {
+        idempotencyKey: IDEM_FINISH,
+      }),
+    ).rejects.toThrow(HttpException);
+
+    expect(invalidLlm.completeJson).toHaveBeenCalledTimes(2);
+    expect(prisma.evidenceRecord.create).not.toHaveBeenCalled();
+    expect(prisma.conversationSession.update).not.toHaveBeenCalled();
+  });
+
+  it('maps AiInvalidOutputError to 502 AI_INVALID_OUTPUT on finishConversation', async () => {
+    const { prisma, coach, service } = createDeps();
+    prisma.conversationSession.findFirst.mockResolvedValue(
+      makeSessionFixture({
+        turnCount: 1,
+        turns: [
+          ...makeSessionFixture().turns,
+          {
+            id: 'u-1',
+            sessionId: SESSION_ID,
+            turnIndex: 1,
+            speaker: ConversationSpeaker.user,
+            textEn: 'Sightseeing.',
+            translationZh: null,
+            inputMode: 'text',
+            assistanceLevel: AssistanceLevel.none,
+            idempotencyKey: IDEM_1,
+            sttDurationMs: null,
+            coachHintJson: null,
+            createdAt: new Date(),
+          },
+        ],
+      }),
+    );
+    coach.evaluateSession.mockRejectedValue(new AiInvalidOutputError('bad'));
+
+    try {
+      await service.finishConversation(USER_A, SESSION_ID, {
+        idempotencyKey: IDEM_FINISH,
+      });
+      fail('Expected 502 error');
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(HttpStatus.BAD_GATEWAY);
+      expect((error as HttpException).getResponse()).toMatchObject({
+        code: 'AI_INVALID_OUTPUT',
+      });
+    }
+  });
+});

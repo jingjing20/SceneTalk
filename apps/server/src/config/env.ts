@@ -20,6 +20,9 @@ const envSchema = z.object({
   LLM_BASE_URL: z.string().url().default('https://api.openai.com/v1'),
   LLM_API_KEY: z.string().optional().default(''),
   LLM_MODEL: z.string().min(1).default('gpt-4o-mini'),
+  STT_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
+  STT_API_KEY: z.string().optional().default(''),
+  STT_MODEL: z.string().min(1).default('whisper-large-v3'),
   AI_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(0).default(200),
 });
 

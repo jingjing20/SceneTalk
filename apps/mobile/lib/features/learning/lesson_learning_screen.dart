@@ -978,31 +978,55 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
     final nextLessonId = _data?.nextLessonId;
 
     return SafeArea(
+      top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
         decoration: const BoxDecoration(
           color: AppColors.canvas,
           border: Border(top: BorderSide(color: AppColors.border)),
         ),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () {
-                  _tts.stop();
-                  context.push('/lessons/${widget.lessonId}/practice');
-                },
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(50),
-                  side: const BorderSide(color: AppColors.brandPrimary),
-                  foregroundColor: AppColors.brandPrimary,
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      _tts.stop();
+                      context.push('/lessons/${widget.lessonId}/practice');
+                    },
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(44),
+                      side: const BorderSide(color: AppColors.brandPrimary),
+                      foregroundColor: AppColors.brandPrimary,
+                    ),
+                    icon: const Icon(Icons.edit_note_rounded, size: 18),
+                    label: const Text('主动练习'),
+                  ),
                 ),
-                icon: const Icon(Icons.edit_note_rounded, size: 19),
-                label: const Text('主动练习'),
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      _tts.stop();
+                      context.push('/lessons/${widget.lessonId}/conversation');
+                    },
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(44),
+                      side: const BorderSide(color: AppColors.brandAccent),
+                      foregroundColor: AppColors.brandAccent,
+                      backgroundColor: AppColors.brandAccentSoft,
+                    ),
+                    icon: const Icon(Icons.mic_none_rounded, size: 18),
+                    label: const Text('语音陪练'),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
               child: isCompleted
                   ? FilledButton.icon(
                       onPressed: () {
@@ -1012,7 +1036,13 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
                           context.pop();
                         }
                       },
-                      icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                      ),
+                      icon: const Icon(
+                        Icons.check_circle_outline_rounded,
+                        size: 18,
+                      ),
                       label: Text(
                         nextLessonId != null && nextLessonId.isNotEmpty
                             ? '继续下一课'
@@ -1021,6 +1051,9 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
                     )
                   : FilledButton(
                       onPressed: _savingCompletion ? null : _completeLesson,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                      ),
                       child: _savingCompletion
                           ? const SizedBox(
                               width: 20,

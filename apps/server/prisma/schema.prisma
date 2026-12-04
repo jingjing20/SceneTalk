@@ -87,6 +87,22 @@ enum ErrorCategory {
   tone
 }
 
+enum ConversationSessionStatus {
+  active
+  completed
+  abandoned
+}
+
+enum ConversationSpeaker {
+  assistant
+  user
+}
+
+enum ConversationInputMode {
+  voice
+  text
+}
+
 model User {
   id              String           @id @default(uuid()) @db.Uuid
   email           String           @unique
@@ -99,9 +115,10 @@ model User {
   lessonMaterials LessonMaterial[]
   knowledgeItems  KnowledgeItem[]
   lessonProgress  LessonProgress[]
-  practiceSets    PracticeSet[]
-  evidenceRecords EvidenceRecord[]
-  errorRecords    ErrorRecord[]
+  practiceSets         PracticeSet[]
+  conversationSessions ConversationSession[]
+  evidenceRecords      EvidenceRecord[]
+  errorRecords         ErrorRecord[]
 
   @@map("users")
 }
@@ -185,6 +202,7 @@ model Lesson {
   knowledgeLinks         LessonKnowledgeItem[]
   progress               LessonProgress[]
   practiceSets           PracticeSet[]
+  conversationSessions   ConversationSession[]
   evidenceRecords        EvidenceRecord[]
   errorRecords           ErrorRecord[]
 
@@ -197,8 +215,9 @@ model CommunicationTask {
   lessonId        String           @unique @map("lesson_id") @db.Uuid
   goalDescription String           @map("goal_description")
   successCriteria String           @map("success_criteria")
-  lesson          Lesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  evidenceRecords EvidenceRecord[]
+  lesson               Lesson                @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  conversationSessions ConversationSession[]
+  evidenceRecords      EvidenceRecord[]
 
   @@map("communication_tasks")
 }
@@ -322,30 +341,82 @@ model PracticeItem {
 }
 
 model EvidenceRecord {
-  id                  String             @id @default(uuid()) @db.Uuid
-  userId              String             @map("user_id") @db.Uuid
-  lessonId            String?            @map("lesson_id") @db.Uuid
-  communicationTaskId String?            @map("communication_task_id") @db.Uuid
-  knowledgeItemId     String?            @map("knowledge_item_id") @db.Uuid
-  practiceItemId      String?            @map("practice_item_id") @db.Uuid
-  idempotencyKey      String             @map("idempotency_key")
-  sourceType          EvidenceSourceType @map("source_type")
-  assistanceLevel     AssistanceLevel    @map("assistance_level")
-  userAnswer          String             @map("user_answer")
-  outcome             EvidenceOutcome
-  feedbackJson        Json               @map("feedback_json")
-  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  lesson              Lesson?            @relation(fields: [lessonId], references: [id], onDelete: SetNull)
-  communicationTask   CommunicationTask? @relation(fields: [communicationTaskId], references: [id], onDelete: SetNull)
-  knowledgeItem       KnowledgeItem?     @relation(fields: [knowledgeItemId], references: [id], onDelete: SetNull)
-  practiceItem        PracticeItem?      @relation(fields: [practiceItemId], references: [id], onDelete: SetNull)
-  errorRecords        ErrorRecord[]
+  id                    String               @id @default(uuid()) @db.Uuid
+  userId                String               @map("user_id") @db.Uuid
+  lessonId              String?              @map("lesson_id") @db.Uuid
+  communicationTaskId   String?              @map("communication_task_id") @db.Uuid
+  knowledgeItemId       String?              @map("knowledge_item_id") @db.Uuid
+  practiceItemId        String?              @map("practice_item_id") @db.Uuid
+  conversationSessionId String?              @map("conversation_session_id") @db.Uuid
+  idempotencyKey        String               @map("idempotency_key")
+  sourceType            EvidenceSourceType   @map("source_type")
+  assistanceLevel       AssistanceLevel      @map("assistance_level")
+  userAnswer            String               @map("user_answer")
+  outcome               EvidenceOutcome
+  feedbackJson          Json                 @map("feedback_json")
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  user                  User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson                Lesson?              @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  communicationTask     CommunicationTask?   @relation(fields: [communicationTaskId], references: [id], onDelete: SetNull)
+  knowledgeItem         KnowledgeItem?       @relation(fields: [knowledgeItemId], references: [id], onDelete: SetNull)
+  practiceItem          PracticeItem?        @relation(fields: [practiceItemId], references: [id], onDelete: SetNull)
+  conversationSession   ConversationSession? @relation(fields: [conversationSessionId], references: [id], onDelete: SetNull)
+  errorRecords          ErrorRecord[]
 
   @@unique([userId, practiceItemId, idempotencyKey])
+  @@unique([userId, conversationSessionId, idempotencyKey])
   @@index([userId, knowledgeItemId, createdAt])
   @@index([userId, lessonId, createdAt])
   @@map("evidence_records")
+}
+
+model ConversationSession {
+  id                     String                    @id @default(uuid()) @db.Uuid
+  userId                 String                    @map("user_id") @db.Uuid
+  lessonId               String                    @map("lesson_id") @db.Uuid
+  communicationTaskId    String                    @map("communication_task_id") @db.Uuid
+  idempotencyKey         String                    @map("idempotency_key")
+  status                 ConversationSessionStatus @default(active)
+  partnerRole            String                    @map("partner_role")
+  sceneContextZh         String                    @map("scene_context_zh")
+  maxTurns               Int                       @default(8) @map("max_turns")
+  turnCount              Int                       @default(0) @map("turn_count")
+  highestAssistanceLevel AssistanceLevel           @default(none) @map("highest_assistance_level")
+  summaryFeedbackJson    Json?                     @map("summary_feedback_json")
+  evidenceId             String?                   @map("evidence_id") @db.Uuid
+  startedAt              DateTime                  @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt            DateTime?                 @map("completed_at") @db.Timestamptz(6)
+  createdAt              DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                   User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson                 Lesson                    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  communicationTask      CommunicationTask         @relation(fields: [communicationTaskId], references: [id], onDelete: Cascade)
+  turns                  ConversationTurn[]
+  evidenceRecords        EvidenceRecord[]
+
+  @@unique([userId, lessonId, idempotencyKey])
+  @@index([userId, lessonId, createdAt])
+  @@map("conversation_sessions")
+}
+
+model ConversationTurn {
+  id              String                 @id @default(uuid()) @db.Uuid
+  sessionId       String                 @map("session_id") @db.Uuid
+  turnIndex       Int                    @map("turn_index")
+  speaker         ConversationSpeaker
+  textEn          String                 @map("text_en")
+  translationZh   String?                @map("translation_zh")
+  inputMode       ConversationInputMode? @map("input_mode")
+  assistanceLevel AssistanceLevel?       @map("assistance_level")
+  idempotencyKey  String?                @map("idempotency_key")
+  sttDurationMs   Int?                   @map("stt_duration_ms")
+  coachHintJson   Json?                  @map("coach_hint_json")
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  session         ConversationSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, turnIndex])
+  @@unique([sessionId, idempotencyKey])
+  @@map("conversation_turns")
 }
 
 model ErrorRecord {

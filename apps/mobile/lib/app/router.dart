@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import '../features/auth/auth_controller.dart';
 import '../features/auth/login_screen.dart';
+import '../features/conversation/voice_roleplay_screen.dart';
 import '../features/health/health_screen.dart';
 import '../features/learning/active_practice_screen.dart';
 import '../features/learning/lesson_learning_screen.dart';
@@ -86,6 +87,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final lessonId = state.pathParameters['lessonId'] ?? '';
           return ActivePracticeScreen(lessonId: lessonId);
+        },
+      ),
+      GoRoute(
+        path: '/lessons/:lessonId/conversation',
+        builder: (context, state) {
+          final lessonId = state.pathParameters['lessonId'] ?? '';
+          return VoiceRoleplayScreen(lessonId: lessonId);
         },
       ),
       GoRoute(
