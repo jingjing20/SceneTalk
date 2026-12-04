@@ -1072,6 +1072,10 @@ class _LessonCard extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (lesson.taskMastery != 'not_practiced') ...[
+                        const SizedBox(width: 8),
+                        _TaskMasteryBadge(status: lesson.taskMastery),
+                      ],
                     ],
                   ),
                 ),
@@ -1145,6 +1149,38 @@ class _LessonProgressBadge extends StatelessWidget {
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,
+          color: fg,
+        ),
+      ),
+    );
+  }
+}
+
+class _TaskMasteryBadge extends StatelessWidget {
+  const _TaskMasteryBadge({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, bg, fg) = switch (status) {
+      'independent' => ('独立达成', AppColors.successBg, AppColors.successInk),
+      'assisted' => ('辅助达成', AppColors.brandPrimarySoft, AppColors.brandPrimary),
+      'needs_retry' => ('待再练', AppColors.dangerBg, AppColors.dangerInk),
+      _ => ('未实战', AppColors.surfaceMuted, AppColors.inkMuted),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
           color: fg,
         ),
       ),

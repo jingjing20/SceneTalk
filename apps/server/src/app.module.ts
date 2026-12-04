@@ -10,6 +10,7 @@ import { HealthModule } from './modules/health/health.module';
 import { LearningModule } from './modules/learning/learning.module';
 import { LearningWorkerModule } from './modules/learning/learning-worker.module';
 import { ProfileModule } from './modules/profile/profile.module';
+import { ReviewModule } from './modules/review/review.module';
 import { ScenarioModule } from './modules/scenario/scenario.module';
 import { ScenarioWorkerModule } from './modules/scenario/scenario-worker.module';
 
@@ -25,6 +26,7 @@ export class AppModule {
             ScenarioModule,
             LearningModule,
             ConversationModule,
+            ReviewModule,
           ]
         : [];
     const workerModules =

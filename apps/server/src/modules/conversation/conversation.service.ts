@@ -15,7 +15,6 @@ import {
   ErrorCategory,
   EvidenceOutcome,
   EvidenceSourceType,
-  KnowledgeMasteryState,
   LessonMaterialStatus,
   Prisma,
 } from '@prisma/client';
@@ -33,6 +32,7 @@ import { ConversationExpressionContext } from '../../ai/conversation.prompt';
 import { NextTurnAssist } from '../../ai/conversation.schema';
 import { STT_CLIENT_TOKEN, SttClient } from '../../ai/stt-client.interface';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { MasteryDerivationService } from '../review/mastery-derivation.service';
 import {
   createConversationSchema,
   DEFAULT_MAX_TURNS,
@@ -148,6 +148,7 @@ export class ConversationService {
     private readonly prisma: PrismaService,
     private readonly aiQuota: AiQuotaService,
     private readonly coach: ConversationCoachService,
+    private readonly masteryDerivation: MasteryDerivationService,
     @Inject(STT_CLIENT_TOKEN) private readonly sttClient: SttClient,
   ) {}
 
@@ -822,17 +823,12 @@ export class ConversationService {
         });
       }
 
-      if (touchedKnowledgeIds.size > 0) {
-        await tx.knowledgeItem.updateMany({
-          where: {
-            userId,
-            id: { in: Array.from(touchedKnowledgeIds) },
-            masteryState: KnowledgeMasteryState.unseen,
-          },
-          data: {
-            masteryState: KnowledgeMasteryState.exposed,
-          },
-        });
+      for (const knowledgeItemId of touchedKnowledgeIds) {
+        await this.masteryDerivation.recomputeKnowledgeItem(
+          tx,
+          userId,
+          knowledgeItemId,
+        );
       }
 
       await tx.conversationSession.update({

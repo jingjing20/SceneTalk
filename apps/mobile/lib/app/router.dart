@@ -7,6 +7,7 @@ import '../features/conversation/voice_roleplay_screen.dart';
 import '../features/health/health_screen.dart';
 import '../features/learning/active_practice_screen.dart';
 import '../features/learning/lesson_learning_screen.dart';
+import '../features/review/review_queue_screen.dart';
 import '../features/scenario/create_scenario_screen.dart';
 import '../features/scenario/scenario_detail_screen.dart';
 import '../features/scenario/scenario_models.dart';
@@ -95,6 +96,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           final lessonId = state.pathParameters['lessonId'] ?? '';
           return VoiceRoleplayScreen(lessonId: lessonId);
         },
+      ),
+      GoRoute(
+        path: '/review',
+        builder: (context, state) => const ReviewQueueScreen(),
       ),
       GoRoute(
         path: '/health',

@@ -254,6 +254,8 @@ model KnowledgeItem {
   exampleEn      String                @map("example_en")
   exampleZh      String                @map("example_zh")
   masteryState   KnowledgeMasteryState @default(unseen) @map("mastery_state")
+  lastReviewedAt DateTime?             @map("last_reviewed_at") @db.Timestamptz(6)
+  nextReviewAt   DateTime?             @map("next_review_at") @db.Timestamptz(6)
   createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
   user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -264,6 +266,7 @@ model KnowledgeItem {
 
   @@unique([userId, normalizedText, usageSlot])
   @@index([userId, masteryState])
+  @@index([userId, nextReviewAt])
   @@map("knowledge_items")
 }
 
@@ -365,6 +368,7 @@ model EvidenceRecord {
 
   @@unique([userId, practiceItemId, idempotencyKey])
   @@unique([userId, conversationSessionId, idempotencyKey])
+  @@unique([userId, knowledgeItemId, sourceType, idempotencyKey])
   @@index([userId, knowledgeItemId, createdAt])
   @@index([userId, lessonId, createdAt])
   @@map("evidence_records")
