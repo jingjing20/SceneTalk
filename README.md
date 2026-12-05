@@ -49,3 +49,36 @@ cd apps/mobile && flutter run
 # 一键离线检查（服务端类型检查 + 单测 + Flutter 静态分析）
 pnpm check
 ```
+
+## 云端 Docker 自用部署
+
+在云服务器的仓库根目录创建 `.env.production`，填入云端配置和自用账号。`POSTGRES_PASSWORD` 和 `JWT_SECRET` 分别使用 `openssl rand -hex 32` 生成，`SEED_USER_PASSWORD` 使用独立的强密码。AI 生成读取 `LLM_API_KEY`，语音转写读取所选供应商的密钥。修改密钥后，重新执行 Compose 的 `up` 命令使配置生效。
+
+```bash
+test -e .env.production || install -m 600 deploy/.env.example .env.production
+# 编辑 .env.production 后启动 PostgreSQL、Redis、API 和 Worker
+docker compose --env-file .env.production build server
+docker compose --env-file .env.production up -d --no-build --wait
+# 仅首次部署时创建自用账号
+docker compose --env-file .env.production run --rm seed
+curl -fsS http://127.0.0.1:13000/api/v1/health
+```
+
+Compose 会在 PostgreSQL 就绪后执行 `prisma migrate deploy`，迁移成功后再启动服务。PostgreSQL 和 Redis 使用命名卷。后续升级使用同一 Compose 项目，并保留卷和 `.env.production`。
+
+API 在服务器本机的 `127.0.0.1:13000` 提供服务。复用本机 Nginx 的 HTTPS 站点时，把 `deploy/nginx/scenetalk-rate-limit.conf` 加载到 `http` 块，在指定的 HTTPS `server` 块里加载 `deploy/nginx/scenetalk-location.conf`，执行 `nginx -t` 后重新加载。App 的云端入口为 `https://<域名>/scenetalk/api/v1`，在该地址后加 `/health` 可验证 HTTPS、数据库和 Redis 连通性。
+
+云端 iPhone 构建先从模板复制 `apps/mobile/config/cloud.json` 并填入实际域名（该文件已在 `.gitignore` 中忽略，不会入库），首次真机安装需在 Xcode 中选好签名团队。
+
+```bash
+cd apps/mobile
+test -e config/cloud.json || cp config/cloud.example.json config/cloud.json
+flutter devices
+flutter run --release -d '<iPhone 设备 ID>' --dart-define-from-file=config/cloud.json
+```
+
+### 切换语音转写供应商
+
+默认 `STT_PROVIDER=groq`，读取原有的 `STT_BASE_URL`、`STT_API_KEY` 和 `STT_MODEL`。切换到硅基流动时，在 `.env.production` 中设置 `STT_PROVIDER=siliconflow` 并填写 `SILICONFLOW_API_KEY`。可用 `SILICONFLOW_STT_MODEL` 指定模型，默认使用 `FunAudioLLM/SenseVoiceSmall`。
+
+先用 `STT_PROVIDER=siliconflow pnpm eval:stt-verbatim` 验证新供应商，再执行上面的 Compose `up` 命令。评测默认在 macOS 合成样本。也可通过 `STT_VERBATIM_AUDIO_DIR` 指定包含各样例 `<id>.m4a` 的目录，在 Linux 或容器里执行同一套评测。启用条件见 [I4 转写契约](docs/modules/conversation/features/voice-roleplay.md#能力-a语音转写stt-verbatim-adapter)。
