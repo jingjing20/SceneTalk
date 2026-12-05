@@ -1,6 +1,12 @@
 {
   "name": "scenetalk",
   "private": true,
+  "pnpm": {
+    "overrides": {
+      "@nestjs/platform-express>multer": "2.5.0",
+      "body-parser@1": "1.20.9"
+    }
+  },
   "scripts": {
     "dev:server": "pnpm --filter @scenetalk/server start:dev",
     "build:server": "pnpm --filter @scenetalk/server build",
