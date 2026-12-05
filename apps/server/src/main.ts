@@ -10,18 +10,20 @@ async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
 
   if (env.APP_ROLE === 'worker') {
-    await NestFactory.createApplicationContext(AppModule.forRoot('worker'));
+    const workerApp = await NestFactory.createApplicationContext(AppModule.forRoot('worker'));
+    workerApp.enableShutdownHooks();
     logger.log('SceneTalk server started in worker-only mode');
     return;
   }
 
   const app = await NestFactory.create(AppModule.forRoot(env.APP_ROLE));
+  app.enableShutdownHooks();
   app.setGlobalPrefix('api/v1');
   app.enableCors();
   app.useGlobalFilters(new ApiExceptionFilter());
 
   await app.listen(env.PORT);
-  logger.log(`SceneTalk server (${env.APP_ROLE}) listening on http://127.0.0.1:${env.PORT}/api/v1`);
+  logger.log(`SceneTalk server (${env.APP_ROLE}) listening on port ${env.PORT} (/api/v1)`);
 }
 
 bootstrap().catch((error: unknown) => {

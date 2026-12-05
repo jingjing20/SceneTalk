@@ -1,0 +1,110 @@
+name: scenetalk
+
+x-server: &server-image
+  image: scenetalk-server:local
+  build: .
+
+x-database-url: &database-url
+  DATABASE_URL: postgresql://scenetalk:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/scenetalk?schema=public
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:18-bookworm
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_DB: scenetalk
+      POSTGRES_USER: scenetalk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "scenetalk", "-d", "scenetalk"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrate:
+    <<: *server-image
+    environment: *database-url
+    command: ["pnpm", "exec", "prisma", "migrate", "deploy"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  server:
+    <<: *server-image
+    init: true
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      <<: *database-url
+      APP_ROLE: all
+      REDIS_HOST: redis
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:?Set LLM_API_KEY}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      STT_PROVIDER: ${STT_PROVIDER:-groq}
+      STT_BASE_URL: ${STT_BASE_URL:-https://api.groq.com/openai/v1}
+      STT_API_KEY: ${STT_API_KEY:-}
+      STT_MODEL: ${STT_MODEL:-whisper-large-v3}
+      SILICONFLOW_STT_BASE_URL: ${SILICONFLOW_STT_BASE_URL:-https://api.siliconflow.cn/v1}
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}
+      SILICONFLOW_STT_MODEL: ${SILICONFLOW_STT_MODEL:-FunAudioLLM/SenseVoiceSmall}
+      AI_DAILY_REQUEST_LIMIT: ${AI_DAILY_REQUEST_LIMIT:-200}
+    ports:
+      - "127.0.0.1:13000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3000/api/v1/health')
+          .then(async response => { if (!response.ok || (await response.json()).status !== 'ok') process.exitCode = 1; })
+          .catch(() => { process.exitCode = 1; });
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  seed:
+    <<: *server-image
+    profiles: ["bootstrap"]
+    environment:
+      <<: *database-url
+      SEED_USER_EMAIL: ${SEED_USER_EMAIL:-}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-}
+    command: ["pnpm", "db:seed"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:
+  redis-data:

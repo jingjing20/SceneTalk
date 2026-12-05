@@ -8,6 +8,7 @@
 .env
 .env.*
 !.env.example
+apps/mobile/config/cloud.json
 
 # Node & pnpm
 node_modules/
