@@ -2,8 +2,10 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { OpenAiCompatibleSttClient } from '../ai/openai-compatible-stt.client';
-import { getEnv } from '../config/env';
+import {
+  getSttProviderConfig,
+  OpenAiCompatibleSttClient,
+} from '../ai/openai-compatible-stt.client';
 
 interface SttVerbatimCase {
   id: string;
@@ -73,9 +75,9 @@ function normalizeForMatch(text: string): string {
 }
 
 async function main(): Promise<void> {
-  const env = getEnv();
-  if (!env.STT_API_KEY) {
-    console.error('STT_API_KEY is empty. Configure .env before running STT verbatim eval.');
+  const config = getSttProviderConfig();
+  if (!config.apiKey) {
+    console.error(`${config.apiKeyVariable} is empty. Configure it before running STT verbatim eval.`);
     process.exit(1);
   }
 
@@ -83,13 +85,15 @@ async function main(): Promise<void> {
   const casesPath = path.join(repoRoot, 'evals/stt-verbatim/cases.yaml');
   const reportPath = path.join(repoRoot, 'evals/stt-verbatim/latest-report.md');
   const cases = parseYamlCases(fs.readFileSync(casesPath, 'utf8'));
+  const audioDir = process.env.STT_VERBATIM_AUDIO_DIR;
 
   const client = new OpenAiCompatibleSttClient();
   const lines: string[] = [
     '# STT Verbatim Anti-Auto-Correction Report',
     '',
-    `- Model: \`${env.STT_MODEL}\``,
-    `- Base URL: \`${env.STT_BASE_URL}\``,
+    `- Provider: \`${config.provider}\``,
+    `- Model: \`${config.model}\``,
+    `- Base URL: \`${config.baseUrl}\``,
     `- Executed At: ${new Date().toISOString()}`,
     '',
   ];
@@ -104,7 +108,9 @@ async function main(): Promise<void> {
     }
 
     try {
-      const audioBuffer = synthesizeM4aBuffer(item.spokenEn, item.id);
+      const audioBuffer = audioDir
+        ? fs.readFileSync(path.join(audioDir, `${item.id}.m4a`))
+        : synthesizeM4aBuffer(item.spokenEn, item.id);
       const started = Date.now();
       const result = await client.transcribe({
         audioBuffer,
@@ -129,8 +135,10 @@ async function main(): Promise<void> {
       const ok = failures.length === 0;
       if (ok) passed += 1;
 
+      const durationText =
+        result.durationMs != null ? `${result.durationMs}ms` : 'n/a';
       lines.push(`- Transcript: \`${result.transcript}\``);
-      lines.push(`- Audio Duration: ${result.durationMs ?? 'n/a'}ms, Latency: ${latencyMs}ms`);
+      lines.push(`- Audio Duration: ${durationText}, Latency: ${latencyMs}ms`);
       lines.push(`- Result: **${ok ? 'PASS' : 'AUTO_CORRECTED_OR_MISMATCH'}**`);
       if (failures.length > 0) {
         lines.push(`- Failures: ${failures.join('; ')}`);

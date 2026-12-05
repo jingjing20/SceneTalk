@@ -10,7 +10,7 @@ slice: I4
 
 - **目标**：
   - 围绕单节课程的沟通任务（`CommunicationTask`），提供 **4–8 轮**的轮次式角色扮演语音陪练（`客户端录音 -> 服务端 STT -> LLM 角色回复 -> 客户端原生 TTS 播报`），同时保留文字输入兜底；
-  - 接入符合反自动纠错约束的云端 STT 适配层（OpenAI 兼容 `/audio/transcriptions`，默认首选 Groq `whisper-large-v3`），接入前通过独立实测脚本验证其逐字忠实转写能力；
+  - 支持通过服务端环境变量选择 Groq 或硅基流动转写。每个启用的供应商及模型组合都须通过独立实测，验证其逐字忠实转写能力；
   - 在对话中提供与 I3 一致的三档渐进辅助（`无提示 none` -> `关键词/句型提示 hint` -> `完整参考表达 full_reference`），以及 AI 台词的按需中文译文与重听控制；
   - 对话结束（AI 判定任务达成、达到轮次上限或用户主动结束）后生成有依据的单次任务反馈，并追加写入不可变的 `evidence_records`（`source_type = 'conversation'`）与 `error_records`，为 I5 掌握度派生提供权威事实依据。
 - **非目标**：
@@ -108,16 +108,23 @@ stateDiagram-v2
 | --- | --- | --- |
 | `GET /api/v1/lessons/:lessonId/conversations/latest` | 获取课程最近一次陪练会话、全部轮次与任务反馈 | 响应 `200`：`{ lesson: { id, title, communicationTask }, session: { id, status, partnerRole, sceneContextZh, maxTurns, turnCount, highestAssistanceLevel, evidenceId, summaryFeedback, startedAt, completedAt, turns: [{ id, turnIndex, speaker, textEn, translationZh, inputMode, assistanceLevel, coachHint, createdAt }] } \| null }` |
 | `POST /api/v1/lessons/:lessonId/conversations` | 开始新陪练（或返回现有 `active` 会话） | 请求：`{ idempotencyKey, forceNew? }`；已有活跃会话且非强制返回 `200`，新建返回 `201`，结构同上 `session` |
-| `POST /api/v1/conversations/:sessionId/transcribe` | 临时转写用户语音（不落盘、不改会话状态） | 请求：`multipart/form-data`（字段 `audio`）；响应 `200`：`{ transcript, durationMs, model }` |
+| `POST /api/v1/conversations/:sessionId/transcribe` | 临时转写用户语音（不落盘、不改会话状态） | 请求：`multipart/form-data`（字段 `audio`）；响应 `200`：`{ transcript, durationMs, model }`，供应商未返回时长时 `durationMs` 为 `null` |
 | `POST /api/v1/conversations/:sessionId/turns` | 提交单轮发言并获取 AI 角色回复与下一轮辅助包 | 请求：`{ textEn, inputMode: "voice" \| "text", assistanceLevel: "none" \| "hint" \| "full_reference", sttDurationMs?, idempotencyKey }`；响应 `201`：`{ session: { id, status, turnCount, maxTurns, highestAssistanceLevel }, userTurn, assistantTurn, shouldWrapUp }` |
 | `POST /api/v1/conversations/:sessionId/finish` | 结束当前会话并生成单次任务反馈，追加写入 `Evidence` 与 `ErrorRecord` | 请求：`{ idempotencyKey }`；响应 `200`：`{ sessionId, status: "completed", evidenceId, highestAssistanceLevel, outcome, overallFeedback, strengths, corrections, completedAt }` |
 
 ### 配置变更（`.env.example`）
 
-新增服务端 STT 适配层环境变量（密钥不入库）：
-- `STT_BASE_URL=https://api.groq.com/openai/v1`
-- `STT_API_KEY=`
-- `STT_MODEL=whisper-large-v3`
+| 环境变量 | 用途 | 默认值 |
+| --- | --- | --- |
+| `STT_PROVIDER` | 选择 `groq` 或 `siliconflow` | `groq` |
+| `STT_BASE_URL` | Groq 或现有 OpenAI 兼容转写地址 | `https://api.groq.com/openai/v1` |
+| `STT_API_KEY` | Groq 或现有兼容接口密钥 | 空 |
+| `STT_MODEL` | Groq 或现有兼容接口模型 | `whisper-large-v3` |
+| `SILICONFLOW_STT_BASE_URL` | 硅基流动转写地址 | `https://api.siliconflow.cn/v1` |
+| `SILICONFLOW_API_KEY` | 硅基流动密钥 | 空 |
+| `SILICONFLOW_STT_MODEL` | 硅基流动转写模型 | `FunAudioLLM/SenseVoiceSmall` |
+
+服务和 `pnpm eval:stt-verbatim` 使用同一套选择规则。未设置 `STT_PROVIDER` 的部署继续读取既有 `STT_*` 配置。部署时配置选中供应商的密钥，修改选择后重新创建服务端容器。转写适配器仅使用选中供应商的地址、模型和密钥。无效的选择在加载配置时报告。选中的密钥为空时，语音转写返回 `502 STT_PROVIDER_ERROR`，文字陪练仍可用。密钥仅存服务端环境配置。
 
 ### 数据模型与迁移（PostgreSQL，`snake_case`）
 
@@ -135,9 +142,10 @@ stateDiagram-v2
 
 ### 能力 A：语音转写（STT Verbatim Adapter）
 
-- **接口抽象**：`SttClient`（`apps/server/src/ai/stt-client.interface.ts`），首版实现 `OpenAiCompatibleSttClient` 调用 `${STT_BASE_URL}/audio/transcriptions`。
-- **调用约束**：固定 `model = STT_MODEL`（默认 `whisper-large-v3`）、`language = "en"`、`temperature = 0`、`response_format = "verbose_json"`，附加简短逐字风格引导 prompt（要求忠实转写原话语法、不做润色修正）；超时 20s，仅对 429/5xx/网络抖动重试 1 次。
-- **选型实测门禁（`pnpm eval:stt-verbatim`）**：接入前准备 5 条含典型学习者语法错误/中式直译的英文短音频（如 `I am stay here about a week`, `Can I watch the menu please`, `Yesterday I go to the office`, `I very like this job`, `I am living this hotel`），实测 Groq `whisper-large-v3` 转写结果不得静默将核心语法错误自动修正为标准句（允许标点、大小写与轻微口语词差异，硬断言关键错误形态保留率 >= 80% 且人工复核通过）。
+- **接口抽象**：业务通过 `SttClient` 调用选中的供应商。适配器校验响应的 `text` 后返回转写文本和模型。请求失败时沿用异常矩阵，重试仍发给同一供应商。两种供应商均采用单次 20 秒超时，仅对 429、5xx 或网络抖动重试 1 次。
+- **Groq 请求**：向 `${STT_BASE_URL}/audio/transcriptions` 发送 `file`、`model`、`language = "en"`、`temperature = 0`、`response_format = "verbose_json"` 和逐字转写提示。供应商返回音频时长时，将秒转换为毫秒。
+- **硅基流动请求**：向 `${SILICONFLOW_STT_BASE_URL}/audio/transcriptions` 发送 `file` 和 `model`。接口以 `{ "text": "…" }` 返回转写结果，服务端响应的 `durationMs` 为 `null`。[硅基流动转写接口](https://docs.siliconflow.cn/docs/api/audio-transcriptions-post)
+- **选型实测门禁（`pnpm eval:stt-verbatim`）**：使用 5 条含典型学习者语法错误或中式直译的英文音频。候选供应商须接受客户端使用的 M4A/AAC 录音，并在关键错误形态保留率达到 80% 且经维护者复核后才可启用。允许标点、大小写与轻微口语词差异。达不到门槛时，部署继续使用原配置。
 
 ### 能力 B：开场生成与多轮角色回复（Roleplay Turn Generation）
 
@@ -204,7 +212,7 @@ stateDiagram-v2
 
 ### Eval 样例规划
 
-1. **STT 逐字忠实实测**：`evals/stt-verbatim/cases.yaml` + `pnpm eval:stt-verbatim`（5 条带明显语法错误/中式英语的英文短音频，验证 Groq `whisper-large-v3` 保留核心病句形态不被静默修正）。
+1. **STT 逐字忠实实测**：`evals/stt-verbatim/cases.yaml` + `pnpm eval:stt-verbatim`（使用 5 条 M4A/AAC 英文短音频检验所选模型能否保留语法错误或中式表达）。
 2. **陪练对话与任务评估**：`evals/voice-roleplay/cases.yaml` + `pnpm eval:voice-roleplay`（6 个样例，覆盖：入境审查初级自然对话回复、职场面试中级追问回复、语义达意任务通过评估、含中式英语与信息遗漏的 `partial` 评估、答非所问的 `fail` 评估、以及用户发言含 Prompt 注入尝试的防御评估）。
 
 ## 7. 验收标准
@@ -215,10 +223,11 @@ stateDiagram-v2
 - `[auto]` Given 活跃会话 S 已达 `maxTurns = 8`，When 继续调用 `POST /turns`，Then 返回 `409 SESSION_TURN_LIMIT_REACHED` 且不调用模型；当用户提交超过 5 MB 或非法类型音频时 `POST /transcribe` 返回 `400 VALIDATION_ERROR`。
 - `[auto]` Given 用户 A 拥有课程 L 与会话 S，When 用户 B 调用 `GET latest / POST conversations / POST transcribe / POST turns / POST finish`，Then 全部返回 `404`。
 - `[auto]` Given 替身任务评估模型返回 `outcome = partial` 但 `corrections = []` 且 1 次重试仍不合规，When 调用 `POST /finish`，Then 返回 `502 AI_INVALID_OUTPUT`，会话保持 `active` 且不写入脏 `evidence_records`。
-- `[eval]` Given 配置真实 Groq `STT_API_KEY` 后运行 `pnpm eval:stt-verbatim`，When 转写 5 条含典型语法错误/中式直译的英文音频，Then Groq `whisper-large-v3` 的核心病句保留率达到红线且经维护者人工复核通过（反自动纠错门禁成立）。
+- `[auto]` Given 替身 Groq 和硅基流动接口与各自的测试密钥，When 分别使用默认配置和 `STT_PROVIDER=siliconflow` 进行转写，Then 请求命中对应地址、使用对应密钥和 multipart 字段，硅基流动的 `text` 响应被映射为转写文本且 `durationMs` 为 `null`。空文本和供应商错误沿用现有业务错误，未选中的供应商调用次数为 0。
+- `[eval]` Given 配置所选供应商的真实密钥后运行 `pnpm eval:stt-verbatim`，When 转写 5 条含典型语法错误或中式直译的英文 M4A/AAC 音频，Then 至少 4 条保留关键错误形态，且经维护者人工复核通过。
 - `[eval]` Given 运行 `pnpm eval:voice-roleplay` 执行 6 个陪练回复与任务评估样例，When 真实模型运行完成，Then 100% 通过 Zod Schema 与硬断言（含防注入、无依据不判错、不伪造发音分），并经维护者人工复核。
 - `[manual]` Given 在 iOS 模拟器中从课程页进入“语音陪练”，When 完成一次包含语音录音转写（含 1 次故意带语法错误的表达）、原生 TTS 自动播报、使用 1 次渐进提示、1 次文字兜底回复并点击“结束并反馈”的完整沟通任务，Then 转写文本忠实呈现、任务反馈清晰合理，重启 APP 后能恢复上次会话/反馈。
 
 ## 8. 待定事项
 
-无（进入实现前请维护者在本地 `.env` 补充 `STT_API_KEY`，以便第一时间执行 `pnpm eval:stt-verbatim` 实测 Groq `whisper-large-v3` 逐字忠实度）。
+无。
