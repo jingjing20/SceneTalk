@@ -20,9 +20,13 @@ const envSchema = z.object({
   LLM_BASE_URL: z.string().url().default('https://api.openai.com/v1'),
   LLM_API_KEY: z.string().optional().default(''),
   LLM_MODEL: z.string().min(1).default('gpt-4o-mini'),
+  STT_PROVIDER: z.enum(['groq', 'siliconflow']).default('groq'),
   STT_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
-  STT_API_KEY: z.string().optional().default(''),
+  STT_API_KEY: z.string().trim().default(''),
   STT_MODEL: z.string().min(1).default('whisper-large-v3'),
+  SILICONFLOW_STT_BASE_URL: z.string().url().default('https://api.siliconflow.cn/v1'),
+  SILICONFLOW_API_KEY: z.string().trim().default(''),
+  SILICONFLOW_STT_MODEL: z.string().min(1).default('FunAudioLLM/SenseVoiceSmall'),
   AI_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(0).default(200),
 });
 
