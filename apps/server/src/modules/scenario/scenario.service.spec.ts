@@ -1,5 +1,12 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { LearningPathStatus, LessonProgressStatus } from '@prisma/client';
+import {
+  KnowledgeMasteryState,
+  KnowledgeUsageSlot,
+  LearningPathStatus,
+  LessonExpressionRole,
+  LessonMaterialStatus,
+  LessonProgressStatus,
+} from '@prisma/client';
 import { Queue } from 'bullmq';
 import { randomUUID } from 'crypto';
 import { AiQuotaService } from '../../ai/ai-quota.service';
@@ -8,6 +15,7 @@ import { ScenarioPlanGeneratorService } from '../../ai/scenario-plan-generator.s
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { ScenarioPlanExecutorService } from './scenario-plan.executor';
 import { ScenarioPlanJobPayload } from './scenario-plan.queue';
+import { SCENARIO_PRESETS } from './scenario-presets';
 import { ScenarioService } from './scenario.service';
 
 interface StoredScenario {
@@ -60,12 +68,50 @@ interface StoredTask {
   successCriteria: string;
 }
 
+interface StoredMaterial {
+  id: string;
+  lessonId: string;
+  userId: string;
+  version: number;
+  idempotencyKey: string;
+  status: LessonMaterialStatus;
+  contentJson: unknown;
+  failureCode: string | null;
+  failureMessage: string | null;
+}
+
+interface StoredKnowledgeItem {
+  id: string;
+  userId: string;
+  expression: string;
+  normalizedText: string;
+  usageSlot: KnowledgeUsageSlot;
+  meaningZh: string;
+  usageNote: string;
+  exampleEn: string;
+  exampleZh: string;
+  masteryState: KnowledgeMasteryState;
+}
+
+interface StoredLessonKnowledgeItem {
+  id: string;
+  lessonId: string;
+  materialId: string;
+  knowledgeItemId: string;
+  groupTitle: string;
+  role: LessonExpressionRole;
+  sortOrder: number;
+}
+
 function createInMemoryPrisma() {
   const scenarios = new Map<string, StoredScenario>();
   const paths = new Map<string, StoredPath>();
   const modules = new Map<string, StoredModule>();
   const lessons = new Map<string, StoredLesson>();
   const tasks = new Map<string, StoredTask>();
+  const materials = new Map<string, StoredMaterial>();
+  const knowledgeItems = new Map<string, StoredKnowledgeItem>();
+  const lessonKnowledgeItems = new Map<string, StoredLessonKnowledgeItem>();
   const progresses = new Map<string, LessonProgressStatus>();
 
   const hydratePath = (path: StoredPath) => {
@@ -80,6 +126,14 @@ function createInMemoryPrisma() {
         ...lesson,
         communicationTask:
           Array.from(tasks.values()).find((t) => t.lessonId === lesson.id) ?? null,
+        materials: Array.from(materials.values())
+          .filter(
+            (m) =>
+              m.lessonId === lesson.id &&
+              m.status === LessonMaterialStatus.succeeded,
+          )
+          .slice(0, 1)
+          .map((m) => ({ status: m.status })),
       }));
 
     return {
@@ -97,6 +151,9 @@ function createInMemoryPrisma() {
     modules,
     lessons,
     tasks,
+    materials,
+    knowledgeItems,
+    lessonKnowledgeItems,
     progresses,
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(prisma),
     scenario: {
@@ -330,6 +387,79 @@ function createInMemoryPrisma() {
         const updated = { ...existing, ...data };
         lessons.set(where.id, updated);
         return updated;
+      },
+    },
+    lessonMaterial: {
+      create: async ({ data }: { data: Partial<StoredMaterial> }) => {
+        const record: StoredMaterial = {
+          id: randomUUID(),
+          lessonId: data.lessonId!,
+          userId: data.userId!,
+          version: data.version ?? 1,
+          idempotencyKey: data.idempotencyKey!,
+          status: data.status ?? LessonMaterialStatus.pending,
+          contentJson: data.contentJson ?? null,
+          failureCode: data.failureCode ?? null,
+          failureMessage: data.failureMessage ?? null,
+        };
+        materials.set(record.id, record);
+        return record;
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: Partial<StoredMaterial>;
+      }) => {
+        const existing = materials.get(where.id)!;
+        const updated = { ...existing, ...data };
+        materials.set(where.id, updated);
+        return updated;
+      },
+    },
+    knowledgeItem: {
+      upsert: async ({
+        where,
+        create,
+        update,
+      }: {
+        where: {
+          userId_normalizedText_usageSlot: {
+            userId: string;
+            normalizedText: string;
+            usageSlot: KnowledgeUsageSlot;
+          };
+        };
+        create: Omit<StoredKnowledgeItem, 'id'>;
+        update: Partial<StoredKnowledgeItem>;
+      }) => {
+        const key = where.userId_normalizedText_usageSlot;
+        const existing = Array.from(knowledgeItems.values()).find(
+          (item) =>
+            item.userId === key.userId &&
+            item.normalizedText === key.normalizedText &&
+            item.usageSlot === key.usageSlot,
+        );
+        if (existing) {
+          const updated = { ...existing, ...update };
+          knowledgeItems.set(existing.id, updated);
+          return updated;
+        }
+        const created: StoredKnowledgeItem = { id: randomUUID(), ...create };
+        knowledgeItems.set(created.id, created);
+        return created;
+      },
+    },
+    lessonKnowledgeItem: {
+      create: async ({
+        data,
+      }: {
+        data: Omit<StoredLessonKnowledgeItem, 'id'>;
+      }) => {
+        const created: StoredLessonKnowledgeItem = { id: randomUUID(), ...data };
+        lessonKnowledgeItems.set(created.id, created);
+        return created;
       },
     },
   };
@@ -586,5 +716,51 @@ describe('Scenario I1 Acceptance Criteria [auto]', () => {
     expect(list[0]?.lessonCount).toBe(4);
     expect(list[0]?.completedLessonCount).toBe(1);
     expect(list[0]?.nextLessonTitle).toBe(lesson2!.title);
+  });
+
+  it('instantiates prebuilt preset bundle synchronously with materials and zero AI quota usage', async () => {
+    const llmMock = jest.fn();
+    const { prisma, aiQuota, queuedJobs, service } = setupHarness(llmMock);
+    const restaurantPreset = SCENARIO_PRESETS.find(
+      (p) => p.presetCode === 'restaurant_ordering',
+    )!;
+
+    const created = await service.createScenario(userA, {
+      rawInput: restaurantPreset.defaultInput,
+      presetCode: restaurantPreset.presetCode,
+      idempotencyKey: 'idem-preset-0001',
+    });
+
+    expect(created.status).toBe(LearningPathStatus.succeeded);
+    expect(aiQuota.assertAndConsume).not.toHaveBeenCalled();
+    expect(queuedJobs).toHaveLength(0);
+    expect(llmMock).not.toHaveBeenCalled();
+
+    const detail = await service.getScenarioDetail(userA, created.scenarioId);
+    expect(detail.currentPath?.status).toBe(LearningPathStatus.succeeded);
+    expect(detail.currentPath?.lessons).toHaveLength(4);
+    expect(detail.currentPath?.lessons.every((l) => l.hasMaterial)).toBe(true);
+    expect(prisma.materials.size).toBe(4);
+    expect(prisma.knowledgeItems.size).toBeGreaterThanOrEqual(40);
+    expect(prisma.lessonKnowledgeItems.size).toBeGreaterThanOrEqual(40);
+
+    // Idempotent retry returns the exact same scenario without duplicating rows
+    const duplicate = await service.createScenario(userA, {
+      rawInput: restaurantPreset.defaultInput,
+      presetCode: restaurantPreset.presetCode,
+      idempotencyKey: 'idem-preset-0001',
+    });
+    expect(duplicate.scenarioId).toBe(created.scenarioId);
+    expect(prisma.materials.size).toBe(4);
+
+    // User can still regenerate to customize with AI
+    const regenerated = await service.regeneratePath(userA, created.scenarioId, {
+      userFeedback: '改成商务晚宴中级难度',
+      idempotencyKey: 'idem-preset-regen-0001',
+    });
+    expect(regenerated.version).toBe(2);
+    expect(regenerated.status).toBe(LearningPathStatus.pending);
+    expect(queuedJobs).toHaveLength(1);
+    expect(aiQuota.assertAndConsume).toHaveBeenCalledTimes(1);
   });
 });

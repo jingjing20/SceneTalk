@@ -7,8 +7,11 @@ import {
   Param,
   Patch,
   Post,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import { LearningPathStatus } from '@prisma/client';
+import { Response } from 'express';
 import { AuthUser } from '../auth/auth.service';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -38,12 +41,18 @@ export class ScenarioController {
   }
 
   @Post()
-  @HttpCode(HttpStatus.ACCEPTED)
-  createScenario(
+  async createScenario(
     @CurrentUser() user: AuthUser,
     @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<CreateScenarioResult> {
-    return this.scenarioService.createScenario(user.userId, body);
+    const result = await this.scenarioService.createScenario(user.userId, body);
+    res.status(
+      result.status === LearningPathStatus.succeeded
+        ? HttpStatus.CREATED
+        : HttpStatus.ACCEPTED,
+    );
+    return result;
   }
 
   @Get(':scenarioId')

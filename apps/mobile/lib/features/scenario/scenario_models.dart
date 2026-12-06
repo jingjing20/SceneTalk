@@ -4,12 +4,16 @@ class ScenarioPreset {
     required this.title,
     required this.defaultInput,
     required this.category,
+    this.hasPrebuiltBundle = false,
+    this.prebuiltLessonCount = 0,
   });
 
   final String presetCode;
   final String title;
   final String defaultInput;
   final String category;
+  final bool hasPrebuiltBundle;
+  final int prebuiltLessonCount;
 
   factory ScenarioPreset.fromJson(Map<String, dynamic> json) {
     return ScenarioPreset(
@@ -17,6 +21,9 @@ class ScenarioPreset {
       title: json['title']?.toString() ?? '',
       defaultInput: json['defaultInput']?.toString() ?? '',
       category: json['category']?.toString() ?? '',
+      hasPrebuiltBundle: json['hasPrebuiltBundle'] == true,
+      prebuiltLessonCount:
+          (json['prebuiltLessonCount'] as num?)?.toInt() ?? 0,
     );
   }
 }
