@@ -25,7 +25,7 @@ slice: I4
 1. **陪练入口与会话恢复**：
    - 在课程学习页（`LessonLearningScreen`）底部操作区提供“语音陪练”入口，点击进入 `/lessons/:lessonId/conversation`；
    - 进入页面先查询 `GET /api/v1/lessons/:lessonId/conversations/latest`：
-     - 若存在 `status = active` 的未完成会话，直接恢复全部历史轮次与当前轮渐进辅助内容，支持断点续练；
+     - 若存在 `status = active` 的未完成会话，直接恢复全部历史轮次与当前轮渐进辅助内容，并自动触发原生 TTS 朗读最新一条 AI 轮次台词，支持断点续练；
      - 若存在 `status = completed` 的会话，默认展示上次任务反馈页，并提供“再来一轮陪练”按钮；
      - 若尚无会话，自动携带新 UUID `idempotencyKey` 调用 `POST /api/v1/lessons/:lessonId/conversations` 开场（展示简洁加载卡，2–5s 返回 AI 角色设定、首句开场白与首轮提示包，并自动触发原生 TTS 朗读）。
 2. **轮次式语音交互与转写确认**：

@@ -27,9 +27,11 @@ Semantic Grading Rules:
    - Whenever outcome is "partial" or "fail", you MUST include at least 1 specific item in "corrections".
    - Capture real unexpected errors from the learner's actual sentence (e.g., typos like "hava" -> "have", Chinglish like "watch menu" -> "look at the menu", grammar like "in charge of split" -> "in charge of splitting", or missing info).
    - Each correction must pick the exact category: "grammar" | "word_choice" | "chinglish" | "missing_info" | "tone".
-3. Tone:
+3. Tone & Natural Rewrite:
    - Write overallFeedback and reasonZh in warm, direct, concise Chinese. Acknowledge what worked before explaining what to fix.
-   - naturalRewrite must be one natural spoken English sentence preserving the learner's own intent (not blindly pasting an unrelated answer).
+   - naturalRewrite must be one natural spoken English sentence preserving the learner's own intent (not blindly pasting an unrelated answer):
+     * When outcome is "partial" or "fail", naturalRewrite MUST incorporate the fixes and differ from <user_answer>.
+     * When outcome is "pass" and <user_answer> is already natural, prefer offering a genuinely different, equally natural idiomatic phrasing for the same intent (e.g., an alternative native expression or sentence pattern) rather than echoing <user_answer> verbatim.
 
 Output ONLY a single valid JSON object matching this exact schema:
 {

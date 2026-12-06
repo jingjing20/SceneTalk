@@ -1,5 +1,5 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { LearningPathStatus } from '@prisma/client';
+import { LearningPathStatus, LessonProgressStatus } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { randomUUID } from 'crypto';
 import { AiQuotaService } from '../../ai/ai-quota.service';
@@ -66,6 +66,7 @@ function createInMemoryPrisma() {
   const modules = new Map<string, StoredModule>();
   const lessons = new Map<string, StoredLesson>();
   const tasks = new Map<string, StoredTask>();
+  const progresses = new Map<string, LessonProgressStatus>();
 
   const hydratePath = (path: StoredPath) => {
     const pathModules = Array.from(modules.values())
@@ -96,8 +97,39 @@ function createInMemoryPrisma() {
     modules,
     lessons,
     tasks,
+    progresses,
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(prisma),
     scenario: {
+      findMany: async ({
+        where,
+      }: {
+        where: { userId?: string };
+      }) => {
+        return Array.from(scenarios.values())
+          .filter((s) => where.userId === undefined || s.userId === where.userId)
+          .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+          .map((scenario) => {
+            const latestPaths = Array.from(paths.values())
+              .filter((p) => p.scenarioId === scenario.id)
+              .sort((a, b) => b.version - a.version)
+              .slice(0, 1)
+              .map((p) => {
+                const pathLessons = Array.from(lessons.values())
+                  .filter((l) => l.pathId === p.id && l.archivedAt === null)
+                  .sort((a, b) => a.sortOrder - b.sortOrder)
+                  .map((lesson) => {
+                    const status = progresses.get(`${where.userId ?? scenario.userId}:${lesson.id}`);
+                    return {
+                      id: lesson.id,
+                      title: lesson.title,
+                      progress: status ? [{ status }] : [],
+                    };
+                  });
+                return { ...p, lessons: pathLessons };
+              });
+            return { ...scenario, paths: latestPaths };
+          });
+      },
       create: async ({ data }: { data: Partial<StoredScenario> }) => {
         const now = new Date();
         const record: StoredScenario = {
@@ -528,5 +560,31 @@ describe('Scenario I1 Acceptance Criteria [auto]', () => {
 
     const archivedLesson = prisma.lessons.get(lesson2!.id);
     expect(archivedLesson?.archivedAt).toBeInstanceOf(Date);
+  });
+
+  it('returns completedLessonCount and nextLessonTitle in listScenarios', async () => {
+    const llmMock = jest.fn().mockResolvedValue({
+      content: VALID_FOUR_LESSON_PLAN,
+      model: 'stub',
+    });
+    const { prisma, service, executor } = setupHarness(llmMock);
+
+    const created = await service.createScenario(userA, {
+      rawInput: '餐厅点餐',
+      idempotencyKey: 'idem-key-0009',
+    });
+    await executor.execute(created.pathId);
+
+    const detail = await service.getScenarioDetail(userA, created.scenarioId);
+    const [lesson0, lesson1, lesson2] = detail.currentPath!.lessons;
+
+    prisma.progresses.set(`${userA}:${lesson0!.id}`, LessonProgressStatus.completed);
+    prisma.progresses.set(`${userA}:${lesson2!.id}`, LessonProgressStatus.in_progress);
+
+    const list = await service.listScenarios(userA);
+    expect(list).toHaveLength(1);
+    expect(list[0]?.lessonCount).toBe(4);
+    expect(list[0]?.completedLessonCount).toBe(1);
+    expect(list[0]?.nextLessonTitle).toBe(lesson2!.title);
   });
 });

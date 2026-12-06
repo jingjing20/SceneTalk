@@ -195,6 +195,7 @@ class ScenariosHomeScreen extends ConsumerWidget {
                             scenario: item,
                             onTap: () async {
                               await context.push('/scenarios/${item.id}');
+                              ref.invalidate(scenarioListProvider);
                               ref.invalidate(reviewSummaryProvider);
                             },
                           ),
@@ -350,74 +351,131 @@ class _ScenarioCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isReady = scenario.latestPathStatus == 'succeeded';
+    final isAllDone = scenario.isAllCompleted;
+    final progressColor =
+        isAllDone ? AppColors.successInk : AppColors.brandPrimary;
+
+    final String subtitleText;
+    if (isReady && scenario.lessonCount > 0) {
+      if (isAllDone) {
+        subtitleText = '全部课程已学完，可随时复习或再练陪练';
+      } else if (scenario.nextLessonTitle != null &&
+          scenario.nextLessonTitle!.isNotEmpty) {
+        subtitleText = '下一课：${scenario.nextLessonTitle}';
+      } else {
+        subtitleText = '共 ${scenario.lessonCount} 节课程，点击开始学习';
+      }
+    } else if (scenario.latestPathStatus == 'pending') {
+      subtitleText = '正在为你规划学习路径，点进可查看进度';
+    } else {
+      subtitleText = '路径生成未完成，点击进入重新生成';
+    }
+
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(18, 18, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            scenario.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.inkPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        _StatusBadge(status: scenario.latestPathStatus),
-                      ],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      scenario.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkPrimary,
+                        letterSpacing: -0.2,
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.menu_book_rounded,
-                          size: 14,
-                          color: AppColors.inkMuted,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          scenario.latestPathStatus == 'succeeded'
-                              ? '${scenario.lessonCount} 节课程'
-                              : scenario.latestPathStatus == 'pending'
-                                  ? '路径规划中'
-                                  : '等待重新生成',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: AppColors.inkSecondary,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Text(
-                          _formatTime(scenario.updatedAt),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.inkMuted,
-                          ),
-                        ),
-                      ],
+                  ),
+                  const SizedBox(width: 10),
+                  _StatusBadge(
+                    status: scenario.latestPathStatus,
+                    isAllCompleted: isAllDone,
+                  ),
+                ],
+              ),
+              if (isReady && scenario.lessonCount > 0) ...[
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Icon(
+                      isAllDone
+                          ? Icons.check_circle_rounded
+                          : Icons.menu_book_rounded,
+                      size: 14,
+                      color: progressColor,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '已学 ${scenario.completedLessonCount} / ${scenario.lessonCount} 课',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.inkPrimary,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${scenario.progressPercent}%',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: progressColor,
+                      ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.inkMuted,
-                size: 20,
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: scenario.progressRatio,
+                    minHeight: 7,
+                    backgroundColor: AppColors.border,
+                    valueColor: AlwaysStoppedAnimation<Color>(progressColor),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      subtitleText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.inkSecondary,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    _formatTime(scenario.updatedAt),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.inkMuted,
+                    size: 18,
+                  ),
+                ],
               ),
             ],
           ),
@@ -437,18 +495,24 @@ class _ScenarioCard extends StatelessWidget {
 }
 
 class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
+  const _StatusBadge({
+    required this.status,
+    this.isAllCompleted = false,
+  });
 
   final String? status;
+  final bool isAllCompleted;
 
   @override
   Widget build(BuildContext context) {
-    final (label, bg, fg) = switch (status) {
-      'succeeded' => ('已就绪', AppColors.successBg, AppColors.successInk),
-      'pending' => ('生成中', AppColors.warningBg, AppColors.warningInk),
-      'failed' => ('生成失败', AppColors.dangerBg, AppColors.dangerInk),
-      _ => ('待规划', AppColors.surfaceMuted, AppColors.inkSecondary),
-    };
+    final (label, bg, fg) = isAllCompleted
+        ? ('已完成', AppColors.successBg, AppColors.successInk)
+        : switch (status) {
+            'succeeded' => ('学习中', AppColors.brandPrimarySoft, AppColors.brandPrimary),
+            'pending' => ('生成中', AppColors.warningBg, AppColors.warningInk),
+            'failed' => ('生成失败', AppColors.dangerBg, AppColors.dangerInk),
+            _ => ('待规划', AppColors.surfaceMuted, AppColors.inkSecondary),
+          };
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

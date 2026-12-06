@@ -27,6 +27,8 @@ class ScenarioSummary {
     required this.title,
     required this.latestPathStatus,
     required this.lessonCount,
+    required this.completedLessonCount,
+    required this.nextLessonTitle,
     required this.updatedAt,
   });
 
@@ -34,7 +36,20 @@ class ScenarioSummary {
   final String title;
   final String? latestPathStatus;
   final int lessonCount;
+  final int completedLessonCount;
+  final String? nextLessonTitle;
   final DateTime updatedAt;
+
+  double get progressRatio => lessonCount <= 0
+      ? 0
+      : (completedLessonCount / lessonCount).clamp(0.0, 1.0);
+
+  int get progressPercent => (progressRatio * 100).round();
+
+  bool get isAllCompleted =>
+      latestPathStatus == 'succeeded' &&
+      lessonCount > 0 &&
+      completedLessonCount >= lessonCount;
 
   factory ScenarioSummary.fromJson(Map<String, dynamic> json) {
     return ScenarioSummary(
@@ -42,6 +57,9 @@ class ScenarioSummary {
       title: json['title']?.toString() ?? '',
       latestPathStatus: json['latestPathStatus']?.toString(),
       lessonCount: (json['lessonCount'] as num?)?.toInt() ?? 0,
+      completedLessonCount:
+          (json['completedLessonCount'] as num?)?.toInt() ?? 0,
+      nextLessonTitle: json['nextLessonTitle']?.toString(),
       updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
           DateTime.now(),
     );

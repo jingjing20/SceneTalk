@@ -1228,53 +1228,81 @@ class _FeedbackCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.brandAccentSoft,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFCFFAFE)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '更地道的表达',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.brandAccent,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          attempt.naturalRewrite,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.inkPrimary,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
-                    ),
+            ...() {
+              final sameAsUser = _isSameNormalizedSentence(
+                attempt.naturalRewrite,
+                attempt.userAnswer,
+              );
+              if (sameAsUser && attempt.outcome != 'pass') {
+                return const <Widget>[];
+              }
+              final isAlreadyIdiomatic =
+                  sameAsUser && attempt.outcome == 'pass';
+              final rewriteTitle = isAlreadyIdiomatic
+                  ? '你的表达已经很地道'
+                  : attempt.outcome == 'pass'
+                      ? '另一种地道表达'
+                      : '更地道的表达';
+              final boxColor = isAlreadyIdiomatic
+                  ? AppColors.successBg
+                  : AppColors.brandAccentSoft;
+              final borderColor = isAlreadyIdiomatic
+                  ? const Color(0xFFBBF7D0)
+                  : const Color(0xFFCFFAFE);
+              final accentColor = isAlreadyIdiomatic
+                  ? AppColors.successInk
+                  : AppColors.brandAccent;
+
+              return <Widget>[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: boxColor,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: borderColor),
                   ),
-                  IconButton(
-                    onPressed: onSpeakRewrite,
-                    icon: Icon(
-                      speakingRewrite
-                          ? Icons.volume_up_rounded
-                          : Icons.volume_up_outlined,
-                      size: 20,
-                      color: AppColors.brandAccent,
-                    ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              rewriteTitle,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: accentColor,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              attempt.naturalRewrite,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.inkPrimary,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: onSpeakRewrite,
+                        icon: Icon(
+                          speakingRewrite
+                              ? Icons.volume_up_rounded
+                              : Icons.volume_up_outlined,
+                          size: 20,
+                          color: accentColor,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
+              ];
+            }(),
             if (attempt.corrections.isNotEmpty) ...[
               const SizedBox(height: 14),
               const Text(
@@ -1421,4 +1449,16 @@ class _StatCard extends StatelessWidget {
       ),
     );
   }
+}
+
+bool _isSameNormalizedSentence(String a, String b) {
+  String normalize(String text) => text
+      .replaceAll('’', "'")
+      .toLowerCase()
+      .replaceAll(RegExp(r"[^\w\s']"), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final na = normalize(a);
+  final nb = normalize(b);
+  return na.isNotEmpty && na == nb;
 }

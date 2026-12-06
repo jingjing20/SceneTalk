@@ -957,51 +957,76 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.brandAccentSoft,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            '更地道的表达',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.brandAccent,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            result.naturalRewrite,
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.inkPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
+              ...() {
+                final sameAsUser = _isSameNormalizedSentence(
+                  result.naturalRewrite,
+                  result.userAnswer,
+                );
+                if (sameAsUser && result.outcome != 'pass') {
+                  return const <Widget>[];
+                }
+                final isAlreadyIdiomatic =
+                    sameAsUser && result.outcome == 'pass';
+                final rewriteTitle = isAlreadyIdiomatic
+                    ? '你的表达已经很地道'
+                    : result.outcome == 'pass'
+                        ? '另一种地道表达'
+                        : '更地道的表达';
+                final boxColor = isAlreadyIdiomatic
+                    ? AppColors.successBg
+                    : AppColors.brandAccentSoft;
+                final accentColor = isAlreadyIdiomatic
+                    ? AppColors.successInk
+                    : AppColors.brandAccent;
+
+                return <Widget>[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: boxColor,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    IconButton(
-                      onPressed: () =>
-                          _speakLine('rewrite', result.naturalRewrite),
-                      icon: Icon(
-                        _speakingKey == 'rewrite'
-                            ? Icons.volume_up_rounded
-                            : Icons.volume_up_outlined,
-                        color: AppColors.brandAccent,
-                      ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                rewriteTitle,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: accentColor,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                result.naturalRewrite,
+                                style: const TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.inkPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () =>
+                              _speakLine('rewrite', result.naturalRewrite),
+                          icon: Icon(
+                            _speakingKey == 'rewrite'
+                                ? Icons.volume_up_rounded
+                                : Icons.volume_up_outlined,
+                            color: accentColor,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
+                ];
+              }(),
               if (result.corrections.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 ...result.corrections.map(
@@ -1274,4 +1299,16 @@ class _ReviewItemCard extends StatelessWidget {
       ),
     );
   }
+}
+
+bool _isSameNormalizedSentence(String a, String b) {
+  String normalize(String text) => text
+      .replaceAll('’', "'")
+      .toLowerCase()
+      .replaceAll(RegExp(r"[^\w\s']"), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final na = normalize(a);
+  final nb = normalize(b);
+  return na.isNotEmpty && na == nb;
 }

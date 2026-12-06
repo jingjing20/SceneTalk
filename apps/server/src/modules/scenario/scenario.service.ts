@@ -43,6 +43,8 @@ export interface ScenarioListItem {
   title: string;
   latestPathStatus: LearningPathStatus | null;
   lessonCount: number;
+  completedLessonCount: number;
+  nextLessonTitle: string | null;
   updatedAt: string;
 }
 
@@ -118,10 +120,16 @@ export class ScenarioService {
           orderBy: { version: 'desc' },
           take: 1,
           include: {
-            _count: {
+            lessons: {
+              where: { archivedAt: null },
+              orderBy: { sortOrder: 'asc' },
               select: {
-                lessons: {
-                  where: { archivedAt: null },
+                id: true,
+                title: true,
+                progress: {
+                  where: { userId },
+                  take: 1,
+                  select: { status: true },
                 },
               },
             },
@@ -132,11 +140,30 @@ export class ScenarioService {
 
     return scenarios.map((scenario) => {
       const latestPath = scenario.paths[0];
+      const lessons = latestPath?.lessons ?? [];
+      const lessonCount = lessons.length;
+      const completedLessonCount = lessons.filter(
+        (lesson) => lesson.progress[0]?.status === LessonProgressStatus.completed,
+      ).length;
+
+      let nextLessonTitle: string | null = null;
+      if (latestPath?.status === LearningPathStatus.succeeded && lessonCount > 0) {
+        const inProgressLesson = lessons.find(
+          (lesson) => lesson.progress[0]?.status === LessonProgressStatus.in_progress,
+        );
+        const firstUnfinishedLesson = lessons.find(
+          (lesson) => lesson.progress[0]?.status !== LessonProgressStatus.completed,
+        );
+        nextLessonTitle = (inProgressLesson ?? firstUnfinishedLesson)?.title ?? null;
+      }
+
       return {
         id: scenario.id,
         title: scenario.title,
         latestPathStatus: latestPath?.status ?? null,
-        lessonCount: latestPath?._count.lessons ?? 0,
+        lessonCount,
+        completedLessonCount,
+        nextLessonTitle,
         updatedAt: scenario.updatedAt.toISOString(),
       };
     });
