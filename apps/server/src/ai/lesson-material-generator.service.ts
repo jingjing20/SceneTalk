@@ -12,7 +12,7 @@ import {
 } from './lesson-material.schema';
 import { LLM_CLIENT_TOKEN, LlmClient } from './llm-client.interface';
 
-const MATERIAL_TIMEOUT_MS = 30_000;
+const MATERIAL_TIMEOUT_MS = 45_000;
 
 @Injectable()
 export class LessonMaterialGeneratorService {

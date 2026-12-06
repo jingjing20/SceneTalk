@@ -21,7 +21,7 @@ const expressionItemSchema = z.object({
   usageSlot: z.enum(['phrase', 'sentence', 'pattern']),
   english: englishString(2, 140, 'english'),
   meaningZh: z.string().trim().min(2).max(80),
-  usageNote: z.string().trim().min(4).max(180),
+  usageNote: z.string().trim().min(4).max(240),
   exampleEn: englishString(4, 220, 'exampleEn'),
   exampleZh: z.string().trim().min(2).max(140),
 });
@@ -41,39 +41,39 @@ const dialogueTurnSchema = z.object({
 
 export const lessonMaterialOutputSchema = z
   .object({
-    lessonOverview: z.string().trim().min(10).max(200),
-    groups: z.array(expressionGroupSchema).min(1).max(4),
+    lessonOverview: z.string().trim().min(10).max(260),
+    groups: z.array(expressionGroupSchema).min(2).max(5),
     dialogue: z.object({
-      setting: z.string().trim().min(4).max(140),
-      turns: z.array(dialogueTurnSchema).min(6).max(8),
+      setting: z.string().trim().min(4).max(180),
+      turns: z.array(dialogueTurnSchema).min(10).max(14),
     }),
   })
   .superRefine((data, ctx) => {
     const allExpressions = data.groups.flatMap((g) => g.expressions);
-    if (allExpressions.length < 6 || allExpressions.length > 8) {
+    if (allExpressions.length < 10 || allExpressions.length > 14) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['groups'],
-        message: `Total expressions across all groups must be 6-8, got ${allExpressions.length}`,
+        message: `Total expressions across all groups must be 10-14, got ${allExpressions.length}`,
       });
     }
 
     const speakingCount = allExpressions.filter((e) => e.role === 'speaking').length;
     const listeningCount = allExpressions.filter((e) => e.role === 'listening').length;
 
-    if (speakingCount < 3) {
+    if (speakingCount < 5) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['groups'],
-        message: `Must include at least 3 speaking expressions, got ${speakingCount}`,
+        message: `Must include at least 5 speaking expressions, got ${speakingCount}`,
       });
     }
 
-    if (listeningCount < 2) {
+    if (listeningCount < 3) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['groups'],
-        message: `Must include at least 2 listening expressions, got ${listeningCount}`,
+        message: `Must include at least 3 listening expressions, got ${listeningCount}`,
       });
     }
 

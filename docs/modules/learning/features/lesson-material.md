@@ -10,7 +10,7 @@ slice: I2
 
 - **目标**：
   - 用户从场景路径进入任意课程时，按需异步生成贴合当前水平与沟通目标的实战教材；
-  - 落地 Pre-I0 教学验证结论：单课提供 **6–8 条按微情境分组的核心表达**（明确区分“主动表达 Speaking”与“对方常问 Listening”）以及 **1 段 6–8 轮真实情景示范对话**；
+  - 落地实用教学密度：单课提供 **10–14 条按 2–5 个微情境分组的核心表达**（明确区分“主动表达 Speaking”与“对方常问 Listening”，分别不少于 5 条与 3 条）以及 **1 段 10–14 轮真实情景示范对话**（覆盖开场、展开、追问/小插曲与自然收尾）；历史已生成的 `6–8` 条旧教材在展示端保持兼容；
   - 移动端集成系统原生 TTS（`flutter_tts`），支持逐条表达、例句与示范对话的朗读及常速/慢速（`1.0x / 0.75x`）切换，服务端预留 `TtsClient` 接口以便后续按需接入云端语音；
   - 将本课核心表达按跨场景去重规则落库至个人 `knowledge_items`，并持久化课程学习进度（已勾选表达、停留区块、完成状态），支持重启 APP 后断点续学。
 - **非目标**：
@@ -29,8 +29,8 @@ slice: I2
 3. **生成失败（`failed`）**：展示可读失败原因与“重新生成教材”按钮，点击后携带新 `idempotencyKey` 重试。
 4. **教材学习与 TTS 播放（`succeeded`）**：
    - **顶部目标与工具栏**：展示课程标题、沟通目标摘要、本课学习进度条（已理解表达数 / 总数），以及全局语速切换开关（`常速 1.0x` / `慢速 0.75x`）。
-   - **核心表达区**：按微情境分组展示 6–8 条表达卡片，每张卡片标注 `我说`（`speaking`）或 `对方问`（`listening`）徽章、英文原句、中文释义、使用提示与 1 句真实场景例句；支持点击播放表达或例句音频，并勾选“已理解”打卡（实时同步 `PATCH /progress`）。
-   - **情景对话区**：展示微场景设定与 6–8 轮对话气泡（区分学习者与对方角色），支持一键隐藏/显示中文翻译、点击单句朗读以及“连续播放整段对话”。
+   - **核心表达区**：按微情境分组展示 10–14 条表达卡片，每张卡片标注 `我说`（`speaking`）或 `对方问`（`listening`）徽章、英文原句、中文释义、使用提示与 1 句真实场景例句；支持点击播放表达或例句音频，并勾选“已理解”打卡（实时同步 `PATCH /progress`）。
+   - **情景对话区**：展示微场景设定与 10–14 轮对话气泡（区分学习者与对方角色），支持一键隐藏/显示中文翻译、点击单句朗读以及“连续播放整段对话”。
    - **课程操作**：底部提供“完成本课学习”主按钮（完成后可一键进入路径下一课或返回路径页）；右上角菜单提供“重新生成教材”入口。
 5. **重启恢复**：退出或重启 APP 后，路径页保留各课进度标签，重新打开课程直接恢复已勾选表达与上次停留区块（核心表达 / 情景对话）。
 
@@ -74,7 +74,7 @@ stateDiagram-v2
 | 课程不存在或非当前用户所有 | `404 NOT_FOUND` | 拦截于业务层，不泄露资源存在性 |
 | 同一课程已有 `pending` 任务 | `409 GENERATION_IN_PROGRESS` | 拒绝并发提交，客户端直接继续轮询 |
 | 单日 AI 配额耗尽 | `429 AI_QUOTA_EXCEEDED` | 拦截于配额层，不创建空 `lesson_materials` 记录 |
-| 模型调用超时（单次上限 30s） | `status = failed`, `AI_TIMEOUT` | 释放任务状态，用户可点击重试 |
+| 模型调用超时（单次上限 45s） | `status = failed`, `AI_TIMEOUT` | 释放任务状态，用户可点击重试 |
 | 模型输出非法 JSON 或违背红线 | 内部自动纠错重试最多 1 次；仍失败则 `status = failed`, `AI_INVALID_OUTPUT` | 不暴露原始输出，不写入脏 `knowledge_items` |
 | 客户端系统 TTS 不可用或语音包缺失 | 客户端局部轻量提示 | 朗读降级但不阻断教材阅读与学习进度保存 |
 
@@ -115,7 +115,7 @@ stateDiagram-v2
 
 ```json
 {
-  "lessonOverview": "string (10-200 chars, 中文课程导学说明)",
+  "lessonOverview": "string (10-260 chars, 中文课程导学说明)",
   "groups": [
     {
       "title": "string (2-30 chars, 微情境分组标题)",
@@ -126,7 +126,7 @@ stateDiagram-v2
           "usageSlot": "phrase | sentence | pattern",
           "english": "string (2-140 chars, 含英文)",
           "meaningZh": "string (2-80 chars)",
-          "usageNote": "string (4-180 chars, 场景用法与避坑提示)",
+          "usageNote": "string (4-240 chars, 场景用法与避坑提示)",
           "exampleEn": "string (4-220 chars, 含英文)",
           "exampleZh": "string (2-140 chars)"
         }
@@ -134,7 +134,7 @@ stateDiagram-v2
     }
   ],
   "dialogue": {
-    "setting": "string (4-140 chars, 微场景设定说明)",
+    "setting": "string (4-180 chars, 微场景设定说明)",
     "turns": [
       {
         "speaker": "string (1-30 chars)",
@@ -149,12 +149,12 @@ stateDiagram-v2
 
 ### 确定性校验红线与失败策略
 
-- `groups.length` 必须在 `[1, 4]` 区间内，且每组至少包含 1 条表达；
-- 所有分组中的 `expressions` 总数必须在 `[6, 8]` 区间内；
-- 核心表达中必须至少包含 **3 条 `speaking`** 且至少包含 **2 条 `listening`**；
+- `groups.length` 必须在 `[2, 5]` 区间内，且每组至少包含 1 条表达；
+- 所有分组中的 `expressions` 总数必须在 `[10, 14]` 区间内；
+- 核心表达中必须至少包含 **5 条 `speaking`** 且至少包含 **3 条 `listening`**；
 - 每条表达的 `english`、`exampleEn` 以及每轮对话的 `english` 必须包含拉丁字母 `[A-Za-z]`；
 - 同一次生成内的 `normalizedText + usageSlot` 不得重复；
-- `dialogue.turns.length` 必须在 `[6, 8]` 区间内，且同时包含 `isLearner = true` 与 `isLearner = false` 的轮次；
+- `dialogue.turns.length` 必须在 `[10, 14]` 区间内，且同时包含 `isLearner = true` 与 `isLearner = false` 的轮次；
 - 首次校验不通过时携带错误摘要自动纠错重试 1 次；仍不通过则落 `failed (AI_INVALID_OUTPUT)`，绝不写入脏教材或知识点。
 
 ### Eval 样例规划
@@ -167,10 +167,10 @@ stateDiagram-v2
 
 ## 7. 验收标准
 
-- `[auto]` Given 已认证用户拥有课程 L，When 调用 `POST /api/v1/lessons/:id/material/generate`，Then 返回 `202` 且落库 `pending` 教材；替身模型执行完成后，`GET /api/v1/lessons/:id/material` 返回 `status = succeeded`、6–8 条分角色核心表达、6–8 轮对话，且对应表达写入 `knowledge_items` 与 `lesson_knowledge_items`。
+- `[auto]` Given 已认证用户拥有课程 L，When 调用 `POST /api/v1/lessons/:id/material/generate`，Then 返回 `202` 且落库 `pending` 教材；替身模型执行完成后，`GET /api/v1/lessons/:id/material` 返回 `status = succeeded`、10–14 条分角色核心表达、10–14 轮对话，且对应表达写入 `knowledge_items` 与 `lesson_knowledge_items`。
 - `[auto]` Given 同一用户的两节不同课程生成了规范化文本与 `usageSlot` 相同的核心表达，When 两节课教材均完成落库，Then `knowledge_items` 仅保留 1 条记录，`lesson_knowledge_items` 分别关联两节课程。
 - `[auto]` Given 同一课程已存在 `pending` 教材任务，When 携带新 `idempotencyKey` 并发发起生成，Then 返回 `409 GENERATION_IN_PROGRESS`；当课程已有 `succeeded` 教材且 `forceRegenerate` 未开启时再次请求生成，Then 直接返回既有教材且模型调用计数不增加。
-- `[auto]` Given 替身模型连续两次输出不满足红线（如表达少于 6 条或缺少 `listening` 角色），When 任务结束，Then 教材置为 `failed (AI_INVALID_OUTPUT)`、不写入任何脏 `knowledge_items`，随后携新 `idempotencyKey` 重试可成功恢复。
+- `[auto]` Given 替身模型连续两次输出不满足红线（如表达少于 10 条或缺少 `listening` 角色），When 任务结束，Then 教材置为 `failed (AI_INVALID_OUTPUT)`、不写入任何脏 `knowledge_items`，随后携新 `idempotencyKey` 重试可成功恢复。
 - `[auto]` Given 用户 A 拥有课程 L，When 用户 B 调用 `GET material / POST generate / PATCH progress`，Then 全部返回 `404`。
 - `[auto]` Given 用户更新课程进度为 `completed` 并勾选 4 条表达，When 重新查询课程教材与场景详情，Then 课程进度保持 `completed` 且勾选列表完整保留，同时关联 `knowledge_items.mastery_state` 推进至 `exposed`（绝不为 `independent`）。
 - `[eval]` Given 运行 `pnpm eval:lesson-material` 执行 `evals/lesson-material/cases.yaml` 全部 4 个样例，When 真实模型完成生成，Then 100% 满足 Zod Schema 与确定性红线断言，且经维护者审阅确认表达实用性、口语自然度与微场景对话连贯性达标。
