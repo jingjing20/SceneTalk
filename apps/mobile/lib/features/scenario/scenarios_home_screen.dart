@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../auth/auth_controller.dart';
 import '../profile/profile_provider.dart';
@@ -9,6 +10,7 @@ import '../review/review_models.dart';
 import '../review/review_repository.dart';
 import 'scenario_models.dart';
 import 'scenario_providers.dart';
+import 'scenario_repository.dart';
 
 class ScenariosHomeScreen extends ConsumerWidget {
   const ScenariosHomeScreen({super.key});
@@ -198,6 +200,8 @@ class ScenariosHomeScreen extends ConsumerWidget {
                               ref.invalidate(scenarioListProvider);
                               ref.invalidate(reviewSummaryProvider);
                             },
+                            onDelete: () =>
+                                _confirmAndDeleteScenario(context, ref, item),
                           ),
                         ),
                       )
@@ -240,6 +244,56 @@ class ScenariosHomeScreen extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       builder: (_) => ProfileSheet(initial: profile),
     );
+  }
+
+  Future<void> _confirmAndDeleteScenario(
+    BuildContext context,
+    WidgetRef ref,
+    ScenarioSummary scenario,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除学习场景'),
+        content: Text(
+          '确定删除「${scenario.title}」吗？\n\n删除后将从我的学习场景列表移除，你已学过的个人知识点和复习记录仍会保留。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text(
+              '删除',
+              style: TextStyle(
+                color: AppColors.dangerInk,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      await ref.read(scenarioRepositoryProvider).deleteScenario(scenario.id);
+      ref.invalidate(scenarioListProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已删除「${scenario.title}」')),
+        );
+      }
+    } on ApiFailure catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
+    }
   }
 }
 
@@ -351,10 +405,15 @@ class _PresetCard extends StatelessWidget {
 }
 
 class _ScenarioCard extends StatelessWidget {
-  const _ScenarioCard({required this.scenario, required this.onTap});
+  const _ScenarioCard({
+    required this.scenario,
+    required this.onTap,
+    required this.onDelete,
+  });
 
   final ScenarioSummary scenario;
   final VoidCallback onTap;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -408,6 +467,48 @@ class _ScenarioCard extends StatelessWidget {
                   _StatusBadge(
                     status: scenario.latestPathStatus,
                     isAllCompleted: isAllDone,
+                  ),
+                  const SizedBox(width: 2),
+                  PopupMenuButton<String>(
+                    tooltip: '更多操作',
+                    padding: EdgeInsets.zero,
+                    iconSize: 18,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    icon: const Icon(
+                      Icons.more_horiz_rounded,
+                      color: AppColors.inkMuted,
+                    ),
+                    onSelected: (value) {
+                      if (value == 'delete') {
+                        onDelete();
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem<String>(
+                        value: 'delete',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: AppColors.dangerInk,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              '删除场景',
+                              style: TextStyle(
+                                color: AppColors.dangerInk,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

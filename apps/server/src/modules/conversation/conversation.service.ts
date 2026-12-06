@@ -162,7 +162,7 @@ export class ConversationService {
       where: {
         id: lessonId,
         archivedAt: null,
-        path: { userId },
+        path: { userId, scenario: { archivedAt: null } },
       },
       include: {
         communicationTask: true,
@@ -231,7 +231,7 @@ export class ConversationService {
       where: {
         id: lessonId,
         archivedAt: null,
-        path: { userId },
+        path: { userId, scenario: { archivedAt: null } },
       },
       include: {
         communicationTask: true,

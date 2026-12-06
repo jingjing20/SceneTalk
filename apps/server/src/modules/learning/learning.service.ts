@@ -82,7 +82,7 @@ export class LearningService {
       where: {
         id: lessonId,
         archivedAt: null,
-        path: { userId },
+        path: { userId, scenario: { archivedAt: null } },
       },
       include: {
         path: {
@@ -180,7 +180,7 @@ export class LearningService {
       where: {
         id: lessonId,
         archivedAt: null,
-        path: { userId },
+        path: { userId, scenario: { archivedAt: null } },
       },
       select: { id: true },
     });
@@ -303,7 +303,7 @@ export class LearningService {
       where: {
         id: lessonId,
         archivedAt: null,
-        path: { userId },
+        path: { userId, scenario: { archivedAt: null } },
       },
       select: { id: true },
     });

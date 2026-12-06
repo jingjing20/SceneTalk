@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -106,6 +107,8 @@ export interface ScenarioDetailResponse {
 
 @Injectable()
 export class ScenarioService {
+  private readonly logger = new Logger(ScenarioService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly aiQuota: AiQuotaService,
@@ -119,7 +122,7 @@ export class ScenarioService {
 
   async listScenarios(userId: string): Promise<ScenarioListItem[]> {
     const scenarios = await this.prisma.scenario.findMany({
-      where: { userId },
+      where: { userId, archivedAt: null },
       orderBy: { updatedAt: 'desc' },
       include: {
         paths: {
@@ -318,7 +321,7 @@ export class ScenarioService {
     this.assertUuidOrNotFound(scenarioId);
 
     const scenario = await this.prisma.scenario.findFirst({
-      where: { id: scenarioId, userId },
+      where: { id: scenarioId, userId, archivedAt: null },
       include: {
         paths: {
           orderBy: { version: 'desc' },
@@ -395,7 +398,7 @@ export class ScenarioService {
     }
 
     const scenario = await this.prisma.scenario.findFirst({
-      where: { id: scenarioId, userId },
+      where: { id: scenarioId, userId, archivedAt: null },
     });
     if (!scenario) {
       throw new NotFoundException({
@@ -501,7 +504,7 @@ export class ScenarioService {
     }
 
     const pathRecord = await this.prisma.learningPath.findFirst({
-      where: { id: pathId, scenarioId, userId },
+      where: { id: pathId, scenarioId, userId, scenario: { archivedAt: null } },
       include: { lessons: true },
     });
     if (!pathRecord) {
@@ -595,6 +598,28 @@ export class ScenarioService {
     });
 
     return this.mapPathDetail(refreshed);
+  }
+
+  async deleteScenario(userId: string, scenarioId: string): Promise<void> {
+    this.assertUuidOrNotFound(scenarioId);
+
+    const scenario = await this.prisma.scenario.findFirst({
+      where: { id: scenarioId, userId, archivedAt: null },
+      select: { id: true },
+    });
+    if (!scenario) {
+      throw new NotFoundException({
+        code: 'NOT_FOUND',
+        message: 'Scenario not found',
+      });
+    }
+
+    await this.prisma.scenario.update({
+      where: { id: scenario.id },
+      data: { archivedAt: new Date() },
+    });
+
+    this.logger.log(`Scenario archived: scenarioId=${scenario.id} userId=${userId}`);
   }
 
   private async enqueuePlanJob(pathId: string): Promise<void> {

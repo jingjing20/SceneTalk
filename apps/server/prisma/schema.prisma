@@ -141,12 +141,14 @@ model Scenario {
   title      String
   rawInput   String         @map("raw_input")
   presetCode String?        @map("preset_code")
+  archivedAt DateTime?      @map("archived_at") @db.Timestamptz(6)
   createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
   user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   paths      LearningPath[]
 
   @@index([userId, updatedAt])
+  @@index([userId, archivedAt, updatedAt])
   @@map("scenarios")
 }
 
