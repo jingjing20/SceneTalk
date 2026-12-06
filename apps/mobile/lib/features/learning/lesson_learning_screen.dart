@@ -493,7 +493,7 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'AI 正在结合你的水平整理 6–8 条核心听说表达与真实情景对话，通常需要 5–20 秒。切后台或退出重进会自动恢复。',
+                    'AI 正在结合你的水平整理 10–14 条核心听说表达与完整情景对话，通常需要 10–30 秒。切后台或退出重进会自动恢复。',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13,

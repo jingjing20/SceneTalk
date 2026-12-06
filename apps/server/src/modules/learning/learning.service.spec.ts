@@ -339,10 +339,10 @@ function createInMemoryLearningPrisma(lessonsSeed: StoredLesson[]) {
 }
 
 const VALID_MATERIAL_JSON = JSON.stringify({
-  lessonOverview: '学习海外餐厅入座、点水并请求多看几分钟菜单的实用表达。',
+  lessonOverview: '学习海外餐厅入座、等位询问、点水并请求多看几分钟菜单的完整实用表达。',
   groups: [
     {
-      title: '入座与人数确认',
+      title: '入座与等位确认',
       sortOrder: 1,
       expressions: [
         {
@@ -366,17 +366,59 @@ const VALID_MATERIAL_JSON = JSON.stringify({
         {
           role: 'listening',
           usageSlot: 'sentence',
+          english: 'Do you have a reservation?',
+          meaningZh: '请问您有预约吗？',
+          usageNote: '没预约直接回答 No, we do not.',
+          exampleEn: 'Do you have a reservation tonight?',
+          exampleZh: '请问今晚有预约吗？',
+        },
+        {
+          role: 'speaking',
+          usageSlot: 'sentence',
+          english: 'How long is the wait?',
+          meaningZh: '大概需要等多久？',
+          usageNote: '排队等位时的自然问法。',
+          exampleEn: 'How long is the wait for a table of two?',
+          exampleZh: '两人桌大概需要等多久？',
+        },
+      ],
+    },
+    {
+      title: '带位与选座',
+      sortOrder: 2,
+      expressions: [
+        {
+          role: 'listening',
+          usageSlot: 'sentence',
           english: 'Right this way, please.',
           meaningZh: '请这边走。',
           usageNote: '带位常用语。',
           exampleEn: 'Right this way, please. Here is your table.',
           exampleZh: '请这边走，这是您的桌位。',
         },
+        {
+          role: 'speaking',
+          usageSlot: 'sentence',
+          english: 'Could we sit by the window if possible?',
+          meaningZh: '方便的话我们可以坐窗边吗？',
+          usageNote: '句尾加 if possible 显得很客气。',
+          exampleEn: 'Could we sit by the window if possible?',
+          exampleZh: '如果方便我们可以坐窗边吗？',
+        },
+        {
+          role: 'speaking',
+          usageSlot: 'sentence',
+          english: 'Could we see the menu, please?',
+          meaningZh: '可以给我们看一下菜单吗？',
+          usageNote: '礼貌向服务员要菜单。',
+          exampleEn: 'Excuse me, could we see the menu, please?',
+          exampleZh: '不好意思，可以给我们看下菜单吗？',
+        },
       ],
     },
     {
       title: '饮品与菜单沟通',
-      sortOrder: 2,
+      sortOrder: 3,
       expressions: [
         {
           role: 'listening',
@@ -409,43 +451,67 @@ const VALID_MATERIAL_JSON = JSON.stringify({
     },
   ],
   dialogue: {
-    setting: '周五晚上走进西餐厅准备入座和点水。',
+    setting: '周五晚上没预约走进西餐厅，沟通等位、选座、点水并再看一会儿菜单。',
     turns: [
       {
         speaker: 'Host',
         isLearner: false,
-        english: 'Good evening! How many in your party?',
-        chinese: '晚上好！请问几位？',
+        english: 'Good evening! Do you have a reservation?',
+        chinese: '晚上好！请问您有预约吗？',
       },
       {
         speaker: 'You',
         isLearner: true,
-        english: 'A table for two, please.',
-        chinese: '两人桌，谢谢。',
+        english: 'No, we do not. A table for two, please. How long is the wait?',
+        chinese: '没有预约。两人桌，请问要等多久？',
       },
       {
         speaker: 'Host',
         isLearner: false,
-        english: 'Right this way, please.',
-        chinese: '请这边走。',
-      },
-      {
-        speaker: 'Waiter',
-        isLearner: false,
-        english: 'Can I start you off with something to drink?',
-        chinese: '先来点喝的吗？',
+        english: 'How many in your party? Just two? We have a table ready now.',
+        chinese: '请问几位？就两位吗？我们刚好有空桌。',
       },
       {
         speaker: 'You',
         isLearner: true,
-        english: 'Just tap water, please. Could we have a few more minutes to look at the menu?',
-        chinese: '普通水就好，能再看几分钟菜单吗？',
+        english: 'Could we sit by the window if possible?',
+        chinese: '方便的话可以坐窗边吗？',
+      },
+      {
+        speaker: 'Host',
+        isLearner: false,
+        english: 'Sure! Right this way, please.',
+        chinese: '没问题！请这边走。',
+      },
+      {
+        speaker: 'You',
+        isLearner: true,
+        english: 'Thank you. Could we see the menu, please?',
+        chinese: '谢谢。可以给我们看下菜单吗？',
       },
       {
         speaker: 'Waiter',
         isLearner: false,
-        english: 'Sure, take your time!',
-        chinese: '没问题，慢慢看！',
+        english: 'Here you go! Can I start you off with something to drink?',
+        chinese: '给您！先来点喝的吗？',
+      },
+      {
+        speaker: 'You',
+        isLearner: true,
+        english: 'Just tap water, please.',
+        chinese: '只要普通饮用水就好。',
+      },
+      {
+        speaker: 'Waiter',
+        isLearner: false,
+        english: 'Of course. Are you ready to order food?',
+        chinese: '好的。现在要点菜吗？',
+      },
+      {
+        speaker: 'You',
+        isLearner: true,
+        english: 'Could we have a few more minutes to look at the menu?',
+        chinese: '我们可以再看几分钟菜单吗？',
       },
     ],
   },
@@ -520,19 +586,19 @@ describe('Learning I2 Acceptance Criteria [auto]', () => {
 
     const detail1 = await service.getLessonMaterial(userA, lesson1Id);
     expect(detail1.material?.status).toBe(LessonMaterialStatus.succeeded);
-    expect(detail1.material?.content?.groups).toHaveLength(2);
-    expect(detail1.material?.content?.dialogue.turns).toHaveLength(6);
+    expect(detail1.material?.content?.groups).toHaveLength(3);
+    expect(detail1.material?.content?.dialogue.turns).toHaveLength(10);
     expect(detail1.nextLessonId).toBe(lesson2Id);
-    expect(prisma.knowledgeItems.size).toBe(6);
-    expect(prisma.links.size).toBe(6);
+    expect(prisma.knowledgeItems.size).toBe(10);
+    expect(prisma.links.size).toBe(10);
 
     const second = await service.generateMaterial(userA, lesson2Id, {
       idempotencyKey: 'mat-key-0002',
     });
     await executor.execute(second.materialId);
 
-    expect(prisma.knowledgeItems.size).toBe(6);
-    expect(prisma.links.size).toBe(12);
+    expect(prisma.knowledgeItems.size).toBe(10);
+    expect(prisma.links.size).toBe(20);
   });
 
   it('AC3: blocks concurrent pending with 409 and returns existing succeeded without re-invoking LLM', async () => {
@@ -592,7 +658,7 @@ describe('Learning I2 Acceptance Criteria [auto]', () => {
 
     const recovered = await service.getLessonMaterial(userA, lesson1Id);
     expect(recovered.material?.status).toBe(LessonMaterialStatus.succeeded);
-    expect(prisma.knowledgeItems.size).toBe(6);
+    expect(prisma.knowledgeItems.size).toBe(10);
   });
 
   it('AC5: enforces user isolation with 404 for another user', async () => {
