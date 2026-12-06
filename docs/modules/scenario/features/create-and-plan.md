@@ -21,7 +21,7 @@ slice: I1
 
 ## 2. 用户流程与交互边界
 
-1. **场景入口页**：展示用户已有场景列表（带当前路径状态标签）、首版 3 个高频预设快捷入口（`餐厅点餐`、`酒店入住`、`景点与交通购票`，点击预填或一键触发）与“创建自定义场景”按钮。
+1. **场景入口页**：展示用户已有场景列表（带当前路径状态标签、学习进度与下一课提示）、首版 3 个高频预设快捷入口（`餐厅点餐`、`酒店入住`、`景点与交通购票`，点击预填或一键触发）与“创建自定义场景”按钮。
 2. **创建与提交**：用户输入自然语言场景描述（2–500 字符），点击“生成学习路径”，客户端生成 UUID 作为 `idempotencyKey` 并提交请求。
 3. **生成中（`pending`）**：页面展示生成进度提示，客户端按固定间隔（建议 2s）轮询场景详情接口；此时用户切后台、杀进程或断网后重新打开该场景，直接读取服务端状态恢复展示（仍为 `pending` 则继续轮询，已 `succeeded` 直接展示路径，已 `failed` 展示错误提示与重试按钮）。
 4. **审阅与微调（`succeeded`）**：展示场景标题、AI 亮明的 2–3 条默认假设（场景定位、能力假设、范围说明）以及课程列表（简单场景平铺 3–5 节课程；复杂场景按模块分组）；用户可拖动调整课程顺序、删除不需要的课程，或填写补充要求点击“重新生成”。
@@ -72,7 +72,7 @@ stateDiagram-v2
 | 方法与路径 | 说明 | 核心请求 / 响应 |
 | --- | --- | --- |
 | `GET /api/v1/scenarios/presets` | 获取高频预设场景列表（首版静态配置 3 项：餐厅点餐、酒店入住、景点与交通购票） | 响应：`[{ presetCode, title, defaultInput, category }]` |
-| `GET /api/v1/scenarios` | 获取当前用户场景列表 | 响应：`[{ id, title, latestPathStatus, lessonCount, updatedAt }]` |
+| `GET /api/v1/scenarios` | 获取当前用户场景列表 | 响应：`[{ id, title, latestPathStatus, lessonCount, completedLessonCount, nextLessonTitle, updatedAt }]` |
 | `POST /api/v1/scenarios` | 创建场景并异步触发首次路径生成 | 请求：`{ rawInput, presetCode?, idempotencyKey }`；响应 `202`：`{ scenarioId, pathId, status: "pending" }` |
 | `GET /api/v1/scenarios/:scenarioId` | 查询场景详情与最新路径树（用于轮询恢复与页面渲染） | 响应：`{ id, title, rawInput, currentPath: { id, version, status, assumptions, failureMessage?, modules, lessons } }` |
 | `POST /api/v1/scenarios/:scenarioId/paths/regenerate` | 失败重试或带补充要求重生成路径 | 请求：`{ userFeedback?, idempotencyKey }`；响应 `202`：`{ pathId, version, status: "pending" }` |

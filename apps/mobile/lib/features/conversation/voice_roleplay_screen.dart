@@ -93,13 +93,14 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
 
       _lesson = latest.lesson;
       if (latest.session != null) {
+        final session = latest.session!;
         setState(() {
-          _session = latest.session;
-          _shouldWrapUp =
-              latest.session!.turnCount >= latest.session!.maxTurns;
+          _session = session;
+          _shouldWrapUp = session.turnCount >= session.maxTurns;
           _loading = false;
         });
         _scrollToBottomSoon();
+        _autoSpeakLatestAiTurn(session);
         return;
       }
 
@@ -148,13 +149,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
         _startingSession = false;
       });
       _scrollToBottomSoon();
-
-      if (session.isActive && session.turns.isNotEmpty) {
-        final firstTurn = session.turns.first;
-        if (!firstTurn.isUser) {
-          unawaited(_speakLine('turn_${firstTurn.id}', firstTurn.textEn));
-        }
-      }
+      _autoSpeakLatestAiTurn(session);
     } on ApiFailure catch (error) {
       if (!mounted) return;
       setState(() {
@@ -165,6 +160,20 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
           _inlineError = error.message;
         }
       });
+    }
+  }
+
+  void _autoSpeakLatestAiTurn(ConversationSessionData session) {
+    if (!session.isActive || session.turns.isEmpty) return;
+    ConversationTurnData? latestAiTurn;
+    for (final turn in session.turns.reversed) {
+      if (!turn.isUser) {
+        latestAiTurn = turn;
+        break;
+      }
+    }
+    if (latestAiTurn != null) {
+      unawaited(_speakLine('turn_${latestAiTurn.id}', latestAiTurn.textEn));
     }
   }
 
