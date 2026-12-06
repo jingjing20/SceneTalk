@@ -1,6 +1,6 @@
 # 设计文档索引
 
-本目录保存项目的长期设计资产，待维护者审阅确认，不代表产品已经实现。实际交付状态以仓库代码、Git 历史和 [产品迭代路线](product/roadmap.md) 中的切片状态为准。
+本目录保存项目的长期设计资产；文档本身不代表已交付进度，实际交付状态以仓库代码、Git 历史和 [产品迭代路线](product/roadmap.md) 中的切片状态为准。
 
 ## L1 · 全局概要设计
 
@@ -36,7 +36,7 @@
 | I4 | 轮次式语音陪练、渐进提示与单次任务反馈 | [voice-roleplay.md](modules/conversation/features/voice-roleplay.md) | `approved` |
 | I5 | 掌握度确定性派生、待复习队列与首页聚合入口 | [mastery-and-review.md](modules/review/features/mastery-and-review.md) | `approved` |
 
-重要且跨模块的架构决策记录在 `docs/decisions/`（ADR）。`modules/` 与 `decisions/` 当前仅为路径约定，随迭代按需建立。
+重要且跨模块的架构决策记录在 `docs/decisions/`（ADR）。`decisions/` 当前仅为路径约定，随跨模块重大决策按需建立。
 
 ## 阅读与维护
 
