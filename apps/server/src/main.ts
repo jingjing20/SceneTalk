@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { getEnv } from './config/env';
 import { ApiExceptionFilter } from './infra/http/api-exception.filter';
+import { createRequestLoggingMiddleware } from './infra/http/request-logging.middleware';
 
 async function bootstrap(): Promise<void> {
   const env = getEnv();
@@ -18,6 +19,7 @@ async function bootstrap(): Promise<void> {
 
   const app = await NestFactory.create(AppModule.forRoot(env.APP_ROLE));
   app.enableShutdownHooks();
+  app.use(createRequestLoggingMiddleware());
   app.setGlobalPrefix('api/v1');
   app.enableCors();
   app.useGlobalFilters(new ApiExceptionFilter());

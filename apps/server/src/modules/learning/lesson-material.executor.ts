@@ -58,6 +58,11 @@ export class LessonMaterialExecutorService {
         )
       : [];
 
+    const startedAt = Date.now();
+    this.logger.log(
+      `Lesson material ${materialId} generation started: lessonId=${material.lessonId} userId=${material.userId}`,
+    );
+
     try {
       const generated = await this.generator.generate({
         selfAssessedLevel: material.user.profile?.selfAssessedLevel ?? 'beginner',
@@ -80,6 +85,14 @@ export class LessonMaterialExecutorService {
           generated,
         });
       });
+
+      const exprCount = generated.groups.reduce(
+        (sum, group) => sum + group.expressions.length,
+        0,
+      );
+      this.logger.log(
+        `Lesson material ${materialId} generation succeeded: expressions=${exprCount} turns=${generated.dialogue.turns.length} latencyMs=${Date.now() - startedAt}`,
+      );
     } catch (error) {
       const { code, message } = this.classifyFailure(error);
       this.logger.warn(
