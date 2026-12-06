@@ -31,6 +31,11 @@ export class ScenarioPlanExecutorService {
       return;
     }
 
+    const startedAt = Date.now();
+    this.logger.log(
+      `Path ${pathId} generation started: scenarioId=${pathRecord.scenarioId} userId=${pathRecord.userId}`,
+    );
+
     try {
       const plan = await this.generator.generate({
         rawInput: pathRecord.scenario.rawInput,
@@ -91,6 +96,10 @@ export class ScenarioPlanExecutorService {
           },
         });
       });
+
+      this.logger.log(
+        `Path ${pathId} generation succeeded: lessons=${plan.lessons.length} latencyMs=${Date.now() - startedAt}`,
+      );
     } catch (error) {
       const { code, message } = this.classifyFailure(error);
       this.logger.warn(`Path ${pathId} generation failed [${code}]: ${error instanceof Error ? error.message : String(error)}`);

@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { verifyPassword } from './password.util';
@@ -15,6 +15,8 @@ export interface LoginResult {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
@@ -26,7 +28,18 @@ export class AuthService {
       where: { email: normalizedEmail },
     });
 
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    if (!user) {
+      this.logger.warn(`Login failed: reason=user_not_found email=${normalizedEmail}`);
+      throw new UnauthorizedException({
+        code: 'INVALID_CREDENTIALS',
+        message: 'Invalid email or password',
+      });
+    }
+
+    if (!verifyPassword(password, user.passwordHash)) {
+      this.logger.warn(
+        `Login failed: reason=invalid_password email=${normalizedEmail} userId=${user.id}`,
+      );
       throw new UnauthorizedException({
         code: 'INVALID_CREDENTIALS',
         message: 'Invalid email or password',
@@ -36,6 +49,7 @@ export class AuthService {
     const payload: AuthUser = { userId: user.id, email: user.email };
     const accessToken = await this.jwtService.signAsync(payload);
 
+    this.logger.log(`Login succeeded: email=${user.email} userId=${user.id}`);
     return { accessToken, user: payload };
   }
 
