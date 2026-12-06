@@ -30,7 +30,7 @@ slice: I1
 ## 3. 业务规则与不变量
 
 - **用户数据隔离**：所有场景、路径、模块、课程和沟通任务记录均绑定 `user_id`；查询或修改非当前用户资源统一返回 `404`，不泄露资源存在性。
-- **预设与自定义统一模型**：预设场景仅提供推荐初始描述与标识 `presetCode`，创建后走完全相同的 `Scenario -> LearningPath` 落库与展示流程，禁止为特定预设硬编码表结构或前端页面。
+- **预设与自定义统一模型（含预置精品课程包）**：预设场景默认内置按实用入门（`beginner`）水平精编的完整学习路径与各课教材；当用户基于预设且未修改默认描述直接创建时，服务端在单次短事务内直接同步实例化落库为 `status = succeeded`（同时预写入各课 `lesson_materials` 并按跨场景去重规则 `upsert` 至个人 `knowledge_items`），不进队列、不消耗 AI 配额，进场景与进课程均零等待秒开；主动练习仍按需实时生成。若用户修改了预设描述，或在场景详情页点击“重新生成”，则走与自定义场景完全相同的异步 AI 路径规划流程。预设创建后的表结构、进度与前端页面与自定义场景完全统一。
 - **简单与复杂场景层级兼容**：简单场景省略 `LearningModule`（数据库 `lessons.module_id = NULL`）；复杂场景由 `learning_modules` 分组组织 `lessons`。
 - **幂等与并发控制**：
   - 同一 `(user_id, scenario_id, idempotency_key)` 重复提交时，直接返回已存在的 `LearningPath` 状态，不重复调用模型；
@@ -71,9 +71,9 @@ stateDiagram-v2
 
 | 方法与路径 | 说明 | 核心请求 / 响应 |
 | --- | --- | --- |
-| `GET /api/v1/scenarios/presets` | 获取高频预设场景列表（首版静态配置 3 项：餐厅点餐、酒店入住、景点与交通购票） | 响应：`[{ presetCode, title, defaultInput, category }]` |
+| `GET /api/v1/scenarios/presets` | 获取高频预设场景列表（首版内置 3 套完整精品包：餐厅点餐、酒店入住、景点与交通购票） | 响应：`[{ presetCode, title, defaultInput, category, hasPrebuiltBundle, prebuiltLessonCount }]` |
 | `GET /api/v1/scenarios` | 获取当前用户场景列表 | 响应：`[{ id, title, latestPathStatus, lessonCount, completedLessonCount, nextLessonTitle, updatedAt }]` |
-| `POST /api/v1/scenarios` | 创建场景并异步触发首次路径生成 | 请求：`{ rawInput, presetCode?, idempotencyKey }`；响应 `202`：`{ scenarioId, pathId, status: "pending" }` |
+| `POST /api/v1/scenarios` | 创建场景（未改写的预置场景同步实例化返回 `201`；自定义或改写后的场景异步触发路径生成返回 `202`） | 请求：`{ rawInput, presetCode?, idempotencyKey }`；响应 `201/202`：`{ scenarioId, pathId, status: "succeeded" \| "pending" }` |
 | `GET /api/v1/scenarios/:scenarioId` | 查询场景详情与最新路径树（用于轮询恢复与页面渲染） | 响应：`{ id, title, rawInput, currentPath: { id, version, status, assumptions, failureMessage?, modules, lessons } }` |
 | `POST /api/v1/scenarios/:scenarioId/paths/regenerate` | 失败重试或带补充要求重生成路径 | 请求：`{ userFeedback?, idempotencyKey }`；响应 `202`：`{ pathId, version, status: "pending" }` |
 | `PATCH /api/v1/scenarios/:scenarioId/paths/:pathId` | 用户微调已生成路径（重排、改标题、删除课程） | 请求：`{ lessons: [{ id, title, sortOrder, archived? }] }`；响应 `200` 更新后的路径 |

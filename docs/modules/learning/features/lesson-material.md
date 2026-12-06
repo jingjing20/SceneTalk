@@ -22,8 +22,9 @@ slice: I2
 ## 2. 用户流程与交互边界
 
 1. **路径页进度展示**：在场景详情页的课程卡片上展示每节课的进度标签（`未开始`、`学习中`、`已完成`），点击任意课程直接进入课程学习页（`/lessons/:lessonId`）。
-2. **首次进入与按需生成（`pending`）**：
+2. **首次进入与按需生成（`pending` / 预置直出 `succeeded`）**：
    - 进入课程学习页后先请求 `GET /api/v1/lessons/:lessonId/material`；
+   - 若该课属于预置精品场景包（已在创建场景时同步落库 `status = succeeded` 教材），则直接秒开展示教材，不触发额外模型调用；
    - 若该课尚未生成教材，客户端自动生成 UUID `idempotencyKey` 并调用 `POST /api/v1/lessons/:lessonId/material/generate` 触发按需生成，页面展示生成中提示卡，并以 2s 间隔轮询教材详情接口；
    - 若生成过程中用户切后台、断网或杀进程，重开后直接查询服务端状态恢复（仍为 `pending` 则继续轮询，已 `succeeded` 直接展示教材，已 `failed` 展示错误提示与重试按钮）。
 3. **生成失败（`failed`）**：展示可读失败原因与“重新生成教材”按钮，点击后携带新 `idempotencyKey` 重试。

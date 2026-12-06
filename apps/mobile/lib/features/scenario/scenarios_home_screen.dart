@@ -123,7 +123,7 @@ class ScenariosHomeScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 4),
             const Text(
-              '点击预设一键预填，或直接创建任意真实沟通需求',
+              '内置精品路径与全课教材，点击即可秒开学习；也可自定义任意场景',
               style: TextStyle(fontSize: 13, color: AppColors.inkSecondary),
             ),
             const SizedBox(height: 14),
@@ -285,15 +285,22 @@ class _PresetCard extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.surfaceMuted,
+                        color: preset.hasPrebuiltBundle
+                            ? AppColors.successBg
+                            : AppColors.surfaceMuted,
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        preset.category,
-                        style: const TextStyle(
+                        preset.hasPrebuiltBundle &&
+                                preset.prebuiltLessonCount > 0
+                            ? '秒开 · ${preset.prebuiltLessonCount} 课'
+                            : preset.category,
+                        style: TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.inkSecondary,
+                          fontWeight: FontWeight.w600,
+                          color: preset.hasPrebuiltBundle
+                              ? AppColors.successInk
+                              : AppColors.inkSecondary,
                         ),
                       ),
                     ),

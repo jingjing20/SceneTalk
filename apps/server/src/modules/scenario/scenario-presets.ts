@@ -1,34 +1,58 @@
+import { ATTRACTION_AND_TRANSIT_PRESET } from './presets/attraction-and-transit.preset';
+import { HOTEL_CHECKIN_PRESET } from './presets/hotel-checkin.preset';
+import { RESTAURANT_ORDERING_PRESET } from './presets/restaurant-ordering.preset';
+import { ScenarioPresetBundle } from './presets/types';
+
+export { PresetLessonBundle, ScenarioPresetBundle } from './presets/types';
+
 export interface ScenarioPreset {
   presetCode: string;
   title: string;
   defaultInput: string;
   category: string;
+  hasPrebuiltBundle: boolean;
+  prebuiltLessonCount: number;
 }
 
-export const SCENARIO_PRESETS: readonly ScenarioPreset[] = [
-  {
-    presetCode: 'restaurant_ordering',
-    title: '餐厅点餐',
-    defaultInput: '海外餐厅就餐，包括入座、点餐、饮品、忌口说明与结账',
-    category: '日常出行',
-  },
-  {
-    presetCode: 'hotel_checkin',
-    title: '酒店入住',
-    defaultInput: '海外酒店办理入住、询问设施、处理房间问题与退房沟通',
-    category: '日常出行',
-  },
-  {
-    presetCode: 'attraction_and_transit_tickets',
-    title: '景点与交通购票',
-    defaultInput: '海外旅游购买景点门票、地铁或火车票以及问路换乘',
-    category: '日常出行',
-  },
+export const SCENARIO_PRESET_BUNDLES: readonly ScenarioPresetBundle[] = [
+  RESTAURANT_ORDERING_PRESET,
+  HOTEL_CHECKIN_PRESET,
+  ATTRACTION_AND_TRANSIT_PRESET,
 ];
 
-export function findPresetByCode(presetCode?: string | null): ScenarioPreset | undefined {
+export const SCENARIO_PRESETS: readonly ScenarioPreset[] =
+  SCENARIO_PRESET_BUNDLES.map((bundle) => ({
+    presetCode: bundle.presetCode,
+    title: bundle.title,
+    defaultInput: bundle.defaultInput,
+    category: bundle.category,
+    hasPrebuiltBundle: true,
+    prebuiltLessonCount: bundle.lessons.length,
+  }));
+
+export function findPresetByCode(
+  presetCode?: string | null,
+): ScenarioPreset | undefined {
   if (!presetCode) {
     return undefined;
   }
   return SCENARIO_PRESETS.find((preset) => preset.presetCode === presetCode);
+}
+
+export function findPresetBundleByCode(
+  presetCode?: string | null,
+): ScenarioPresetBundle | undefined {
+  if (!presetCode) {
+    return undefined;
+  }
+  return SCENARIO_PRESET_BUNDLES.find(
+    (bundle) => bundle.presetCode === presetCode,
+  );
+}
+
+export function isDefaultPresetInput(
+  bundle: ScenarioPresetBundle,
+  rawInput: string,
+): boolean {
+  return rawInput.trim() === bundle.defaultInput.trim();
 }

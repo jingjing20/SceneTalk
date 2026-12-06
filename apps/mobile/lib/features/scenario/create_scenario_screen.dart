@@ -97,10 +97,18 @@ class _CreateScenarioScreenState extends ConsumerState<CreateScenarioScreen> {
     }
   }
 
+  bool get _isUsingPrebuiltBundle {
+    final preset = widget.initialPreset;
+    if (preset == null || !preset.hasPrebuiltBundle) return false;
+    return _activePresetCode == preset.presetCode &&
+        _inputController.text.trim() == preset.defaultInput.trim();
+  }
+
   @override
   Widget build(BuildContext context) {
     final length = _inputController.text.trim().length;
     final canSubmit = length >= 2 && length <= 500 && !_submitting;
+    final isPrebuilt = _isUsingPrebuiltBundle;
 
     return Scaffold(
       appBar: AppBar(
@@ -166,6 +174,42 @@ class _CreateScenarioScreenState extends ConsumerState<CreateScenarioScreen> {
                         ),
                       ),
                     ),
+                    if (isPrebuilt) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.successBg,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 1),
+                              child: Icon(
+                                Icons.bolt_rounded,
+                                size: 16,
+                                color: AppColors.successInk,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '内置实用入门精品包（共 ${widget.initialPreset!.prebuiltLessonCount} 课）：完整路径与全部课时教材已提前备好，点击即可秒开；如需定制，修改下方描述即可由 AI 重新规划。',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.successInk,
+                                  height: 1.45,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                   ],
                   TextField(
@@ -282,7 +326,7 @@ class _CreateScenarioScreenState extends ConsumerState<CreateScenarioScreen> {
                           color: Colors.white,
                         ),
                       )
-                    : const Text('生成学习路径'),
+                    : Text(isPrebuilt ? '立即开始学习（免等待）' : '生成学习路径'),
               ),
             ),
           ],

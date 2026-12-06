@@ -18,6 +18,9 @@ import { z } from 'zod';
 import { AiQuotaService } from '../../ai/ai-quota.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import {
+  hydrateAndSaveLessonMaterial,
+} from '../learning/lesson-material.persistence';
+import {
   deriveTaskMastery,
   TaskMasteryStatus,
 } from '../review/mastery-rules';
@@ -31,9 +34,12 @@ import {
   ScenarioPlanJobPayload,
 } from './scenario-plan.queue';
 import {
+  findPresetBundleByCode,
   findPresetByCode,
+  isDefaultPresetInput,
   SCENARIO_PRESETS,
   ScenarioPreset,
+  ScenarioPresetBundle,
 } from './scenario-presets';
 
 const uuidSchema = z.string().uuid();
@@ -192,6 +198,16 @@ export class ScenarioService {
       };
     }
 
+    const presetBundle = findPresetBundleByCode(presetCode);
+    if (presetBundle && isDefaultPresetInput(presetBundle, rawInput)) {
+      return this.instantiatePrebuiltPreset(
+        userId,
+        presetBundle,
+        rawInput,
+        idempotencyKey,
+      );
+    }
+
     await this.aiQuota.assertAndConsume();
 
     const preset = findPresetByCode(presetCode);
@@ -222,6 +238,77 @@ export class ScenarioService {
 
     await this.enqueuePlanJob(created.pathId);
     return created;
+  }
+
+  private async instantiatePrebuiltPreset(
+    userId: string,
+    bundle: ScenarioPresetBundle,
+    rawInput: string,
+    idempotencyKey: string,
+  ): Promise<CreateScenarioResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const scenario = await tx.scenario.create({
+        data: {
+          userId,
+          title: bundle.scenarioTitle,
+          rawInput,
+          presetCode: bundle.presetCode,
+        },
+      });
+
+      const path = await tx.learningPath.create({
+        data: {
+          scenarioId: scenario.id,
+          userId,
+          version: 1,
+          idempotencyKey,
+          status: LearningPathStatus.succeeded,
+          assumptionsJson: bundle.assumptions,
+        },
+      });
+
+      for (const lessonSpec of bundle.lessons) {
+        const lesson = await tx.lesson.create({
+          data: {
+            pathId: path.id,
+            moduleId: null,
+            title: lessonSpec.title,
+            summary: lessonSpec.summary,
+            previewExpressionsJson: lessonSpec.previewExpressions,
+            sortOrder: lessonSpec.sortOrder,
+            communicationTask: {
+              create: {
+                goalDescription: lessonSpec.communicationTask.goalDescription,
+                successCriteria: lessonSpec.communicationTask.successCriteria,
+              },
+            },
+          },
+        });
+
+        const material = await tx.lessonMaterial.create({
+          data: {
+            lessonId: lesson.id,
+            userId,
+            version: 1,
+            idempotencyKey: `preset:${bundle.presetCode}:lesson-${lessonSpec.sortOrder}`,
+            status: LessonMaterialStatus.pending,
+          },
+        });
+
+        await hydrateAndSaveLessonMaterial(tx, {
+          userId,
+          lessonId: lesson.id,
+          materialId: material.id,
+          generated: lessonSpec.material,
+        });
+      }
+
+      return {
+        scenarioId: scenario.id,
+        pathId: path.id,
+        status: LearningPathStatus.succeeded,
+      };
+    });
   }
 
   async getScenarioDetail(
