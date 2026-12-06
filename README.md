@@ -7,8 +7,8 @@
 ## 当前状态
 
 - 顶层设计与开发规范：已建立（文档演变由 Git 管理，不另设文档版本号）。
-- 产品目标版本：V0.1（最小学习闭环）。
-- 工程底座（I0）：已初始化 `pnpm` Workspace、`apps/server`（NestJS + Prisma + BullMQ/Redis）与 `apps/mobile`（Flutter + Riverpod + GoRouter + Dio）。
+- 当前版本进度：**V0.1（最小学习闭环，Pre-I0、I0–I5）已完成并验收**；服务端已通过 Docker Compose + Nginx 部署至自用云服务器，iOS 端已完成真机部署并进入个人真实使用与反馈阶段。详见 [产品迭代路线](docs/product/roadmap.md)。
+- 工程底座：`pnpm` Workspace、`apps/server`（NestJS + Prisma + PostgreSQL + BullMQ/Redis）与 `apps/mobile`（Flutter + Riverpod + GoRouter + Dio）。
 
 ## 项目入口
 

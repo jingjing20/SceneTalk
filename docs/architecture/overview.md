@@ -1,6 +1,6 @@
 # 全局技术架构设计
 
-> 状态：待确认。本文定义系统边界、技术选型、分层、长耗时状态模式、语音与安全约束，不提前设计具体接口、数据库字段、Prompt 或页面细节。
+> 状态：已生效（V0.1 基线，随版本演进修订）。本文定义系统边界、技术选型、分层、长耗时状态模式、语音与安全约束，不提前设计具体接口、数据库字段、Prompt 或页面细节。
 
 ## 1. 架构目标与取舍
 
@@ -56,7 +56,7 @@ flowchart TD
 | 开发与部署 | 单仓库（pnpm Workspace）、本地原生 PostgreSQL/Redis（Homebrew）；V0.1 单台云主机 HTTPS 自用 | 保持跨端版本与设计同步，降低个人本地与部署运维成本 |
 | 可观测性 | 结构化日志及 AI 关联标识；按需 Langfuse | 从初次模型调用建立排错能力，不先建设完整观测平台 |
 
-具体依赖版本、ORM、认证方案和开发环境在 I0 确认；模型及语音供应商在首个相关功能设计前根据质量、价格、可用性和数据处理要求决定。本文没有假设已经验证相关服务或建立运行环境。
+V0.1 已落地 Prisma ORM、JWT 鉴权、OpenAI 兼容 LLM 适配、忠实转写 STT（Groq Whisper / 硅基流动 SenseVoiceSmall）与移动端原生 TTS；运行与云端 Docker 自用部署命令见根目录 [README.md](../../README.md)。
 
 ## 4. 业务模块及依赖
 
@@ -123,13 +123,16 @@ PostgreSQL 是权威业务状态的事实来源。场景、课程、学习进度
 apps/
 ├── mobile/                 # Flutter，Feature-First
 └── server/                 # NestJS
+    ├── prisma/             # Schema、迁移与种子
     └── src/
         ├── modules/        # 业务模块
         ├── ai/             # 教学能力、模型与语音适配
+        ├── evals/          # 真实模型评测脚本
         └── infra/          # 基础设施
-infra/                      # 按需建立部署配置
+evals/                      # 各能力评测样例集
+deploy/                     # Nginx 配置与生产环境变量模板（配合根目录 Dockerfile / compose.yaml）
 ```
 
-上述为目标组织，不代表目录已创建。向量检索、LangGraph、实时双工语音及微服务在出现明确需求后再引入。例如资料检索确有相关性问题时才考虑向量检索；不因技术学习目标提前引入无关组件。
+上述反映当前仓库主干结构。向量检索、LangGraph、实时双工语音及微服务在出现明确需求后再引入。例如资料检索确有相关性问题时才考虑向量检索；不因技术学习目标提前引入无关组件。
 
 重要跨模块决策及变更记录 ADR；详细实现由功能 Spec 约束。上游：[产品概要](../product/overview.md)、[核心学习机制](../product/learning-mechanism.md)、[产品信息架构](../product/information-architecture.md)、[迭代路线](../product/roadmap.md)。配套：[项目开发规范](conventions.md)。
