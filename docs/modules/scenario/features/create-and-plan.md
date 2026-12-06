@@ -35,7 +35,7 @@ slice: I1
 - **幂等与并发控制**：
   - 同一 `(user_id, scenario_id, idempotency_key)` 重复提交时，直接返回已存在的 `LearningPath` 状态，不重复调用模型；
   - 同一 `Scenario` 存在 `status = pending` 的路径任务时，拒绝并发发起新的生成请求，返回 `409 GENERATION_IN_PROGRESS`。
-- **历史学习记录保护**：重新生成路径创建新 `version` 的 `LearningPath`；微调路径删除课程时，若该课程未来已关联学习进度或 `Evidence`，仅执行软归档（写入 `archived_at`），禁止级联物理删除历史记录。
+- **历史学习记录保护**：重新生成路径创建新 `version` 的 `LearningPath`；微调路径删除课程或通过 `DELETE /api/v1/scenarios/:scenarioId` 删除场景时均采用软归档（写入 `archived_at`），禁止级联物理删除历史记录——已积累的个人知识点（`KnowledgeItem`）、作答证据（`EvidenceRecord`）、错题记录（`ErrorRecord`）及复习页来源课名完整保留；已删除场景从列表移除且所有详情/修改/课程访问统一返回 `404`。
 
 ## 4. 状态流转与异常处理
 
@@ -77,10 +77,11 @@ stateDiagram-v2
 | `GET /api/v1/scenarios/:scenarioId` | 查询场景详情与最新路径树（用于轮询恢复与页面渲染） | 响应：`{ id, title, rawInput, currentPath: { id, version, status, assumptions, failureMessage?, modules, lessons } }` |
 | `POST /api/v1/scenarios/:scenarioId/paths/regenerate` | 失败重试或带补充要求重生成路径 | 请求：`{ userFeedback?, idempotencyKey }`；响应 `202`：`{ pathId, version, status: "pending" }` |
 | `PATCH /api/v1/scenarios/:scenarioId/paths/:pathId` | 用户微调已生成路径（重排、改标题、删除课程） | 请求：`{ lessons: [{ id, title, sortOrder, archived? }] }`；响应 `200` 更新后的路径 |
+| `DELETE /api/v1/scenarios/:scenarioId` | 软删除（归档）当前用户的场景（保留个人知识点与作答证据） | 响应 `204 No Content`；不存在或非当前用户资源返回 `404` |
 
 ### 数据模型与迁移（PostgreSQL，`snake_case`）
 
-- `scenarios`：`id`, `user_id`, `title`, `raw_input`, `preset_code` (nullable), `created_at`, `updated_at`
+- `scenarios`：`id`, `user_id`, `title`, `raw_input`, `preset_code` (nullable), `archived_at` (nullable), `created_at`, `updated_at`
 - `learning_paths`：`id`, `scenario_id`, `user_id`, `version`, `idempotency_key`, `status` (`pending | succeeded | failed`), `assumptions_json`, `failure_code`, `failure_message`, `created_at`, `updated_at`；唯一索引 `(user_id, scenario_id, idempotency_key)`
 - `learning_modules`：`id`, `path_id`, `title`, `sort_order`
 - `lessons`：`id`, `path_id`, `module_id` (nullable), `title`, `summary`, `preview_expressions_json`, `sort_order`, `archived_at` (nullable)

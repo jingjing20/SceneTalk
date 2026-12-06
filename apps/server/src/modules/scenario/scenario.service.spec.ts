@@ -24,6 +24,7 @@ interface StoredScenario {
   title: string;
   rawInput: string;
   presetCode: string | null;
+  archivedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -160,10 +161,14 @@ function createInMemoryPrisma() {
       findMany: async ({
         where,
       }: {
-        where: { userId?: string };
+        where: { userId?: string; archivedAt?: null };
       }) => {
         return Array.from(scenarios.values())
-          .filter((s) => where.userId === undefined || s.userId === where.userId)
+          .filter(
+            (s) =>
+              (where.userId === undefined || s.userId === where.userId) &&
+              (where.archivedAt === undefined || s.archivedAt === where.archivedAt),
+          )
           .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
           .map((scenario) => {
             const latestPaths = Array.from(paths.values())
@@ -195,6 +200,7 @@ function createInMemoryPrisma() {
           title: data.title!,
           rawInput: data.rawInput!,
           presetCode: data.presetCode ?? null,
+          archivedAt: data.archivedAt ?? null,
           createdAt: now,
           updatedAt: now,
         };
@@ -217,13 +223,14 @@ function createInMemoryPrisma() {
         where,
         include,
       }: {
-        where: { id?: string; userId?: string };
+        where: { id?: string; userId?: string; archivedAt?: null };
         include?: { paths?: unknown };
       }) => {
         const found = Array.from(scenarios.values()).find(
           (s) =>
             (where.id === undefined || s.id === where.id) &&
-            (where.userId === undefined || s.userId === where.userId),
+            (where.userId === undefined || s.userId === where.userId) &&
+            (where.archivedAt === undefined || s.archivedAt === where.archivedAt),
         );
         if (!found) return null;
         if (!include?.paths) return found;
@@ -315,17 +322,22 @@ function createInMemoryPrisma() {
         where,
         orderBy,
       }: {
-        where: Partial<StoredPath>;
+        where: Partial<StoredPath> & { scenario?: { archivedAt?: null } };
         orderBy?: { version?: 'desc'; createdAt?: 'desc' };
       }) => {
-        const matched = Array.from(paths.values()).filter(
-          (p) =>
+        const matched = Array.from(paths.values()).filter((p) => {
+          const parentScenario = scenarios.get(p.scenarioId);
+          return (
             (where.id === undefined || p.id === where.id) &&
             (where.scenarioId === undefined || p.scenarioId === where.scenarioId) &&
             (where.userId === undefined || p.userId === where.userId) &&
-            (where.idempotencyKey === undefined || p.idempotencyKey === where.idempotencyKey) &&
-            (where.status === undefined || p.status === where.status),
-        );
+            (where.idempotencyKey === undefined ||
+              p.idempotencyKey === where.idempotencyKey) &&
+            (where.status === undefined || p.status === where.status) &&
+            (where.scenario?.archivedAt === undefined ||
+              parentScenario?.archivedAt === where.scenario.archivedAt)
+          );
+        });
         if (orderBy?.version === 'desc') {
           matched.sort((a, b) => b.version - a.version);
         }
@@ -762,5 +774,51 @@ describe('Scenario I1 Acceptance Criteria [auto]', () => {
     expect(regenerated.status).toBe(LearningPathStatus.pending);
     expect(queuedJobs).toHaveLength(1);
     expect(aiQuota.assertAndConsume).toHaveBeenCalledTimes(1);
+  });
+
+  it('soft-deletes scenario, hides it from queries, enforces user isolation, and preserves KnowledgeItems', async () => {
+    const llmMock = jest.fn();
+    const { prisma, service } = setupHarness(llmMock);
+    const preset = SCENARIO_PRESETS.find((p) => p.presetCode === 'hotel_checkin')!;
+
+    const created = await service.createScenario(userA, {
+      rawInput: preset.defaultInput,
+      presetCode: preset.presetCode,
+      idempotencyKey: 'idem-delete-0001',
+    });
+
+    const knowledgeCountBefore = prisma.knowledgeItems.size;
+    expect(knowledgeCountBefore).toBeGreaterThanOrEqual(40);
+
+    // Another user cannot delete userA's scenario
+    await expect(service.deleteScenario(userB, created.scenarioId)).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(await service.listScenarios(userA)).toHaveLength(1);
+
+    // Owner deletes scenario
+    await service.deleteScenario(userA, created.scenarioId);
+
+    expect(prisma.scenarios.get(created.scenarioId)?.archivedAt).toBeInstanceOf(Date);
+    expect(await service.listScenarios(userA)).toHaveLength(0);
+    expect(prisma.knowledgeItems.size).toBe(knowledgeCountBefore);
+
+    // Subsequent detail/regenerate/patch/delete all return 404
+    await expect(
+      service.getScenarioDetail(userA, created.scenarioId),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      service.regeneratePath(userA, created.scenarioId, {
+        idempotencyKey: 'idem-delete-regen-0001',
+      }),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      service.patchPath(userA, created.scenarioId, created.pathId, {
+        lessons: [{ id: randomUUID(), title: 'test', sortOrder: 1 }],
+      }),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      service.deleteScenario(userA, created.scenarioId),
+    ).rejects.toThrow(NotFoundException);
   });
 });

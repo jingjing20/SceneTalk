@@ -130,6 +130,14 @@ class ScenarioRepository {
       throw parseApiError(error);
     }
   }
+
+  Future<void> deleteScenario(String scenarioId) async {
+    try {
+      await _dio.delete<void>('/scenarios/$scenarioId');
+    } catch (error) {
+      throw parseApiError(error);
+    }
+  }
 }
 
 final scenarioRepositoryProvider = Provider<ScenarioRepository>((ref) {

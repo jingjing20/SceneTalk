@@ -35,6 +35,7 @@ class _ScenarioDetailScreenState extends ConsumerState<ScenarioDetailScreen>
   final Set<String> _archivedLessonIds = {};
 
   bool _regenerating = false;
+  bool _deleting = false;
   final TextEditingController _retryFeedbackController =
       TextEditingController();
 
@@ -323,6 +324,63 @@ class _ScenarioDetailScreenState extends ConsumerState<ScenarioDetailScreen>
     }
   }
 
+  Future<void> _confirmAndDeleteScenario() async {
+    final detail = _detail;
+    if (detail == null || _deleting) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除学习场景'),
+        content: Text(
+          '确定删除「${detail.title}」吗？\n\n删除后将从我的学习场景列表移除，你已学过的个人知识点和复习记录仍会保留。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text(
+              '删除',
+              style: TextStyle(
+                color: AppColors.dangerInk,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deleting = true);
+    _pollTimer?.cancel();
+    _pollTimer = null;
+
+    try {
+      await ref
+          .read(scenarioRepositoryProvider)
+          .deleteScenario(widget.scenarioId);
+      ref.invalidate(scenarioListProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已删除「${detail.title}」')),
+        );
+        context.pop();
+      }
+    } on ApiFailure catch (error) {
+      if (mounted) {
+        setState(() => _deleting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final path = _detail?.currentPath;
@@ -353,6 +411,43 @@ class _ScenarioDetailScreenState extends ConsumerState<ScenarioDetailScreen>
                 '取消',
                 style: TextStyle(color: AppColors.inkSecondary),
               ),
+            ),
+          if (!_editing && _detail != null)
+            PopupMenuButton<String>(
+              tooltip: '更多操作',
+              enabled: !_deleting,
+              icon: const Icon(
+                Icons.more_horiz_rounded,
+                color: AppColors.inkSecondary,
+              ),
+              onSelected: (value) {
+                if (value == 'delete') {
+                  _confirmAndDeleteScenario();
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem<String>(
+                  value: 'delete',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.delete_outline_rounded,
+                        size: 18,
+                        color: AppColors.dangerInk,
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        '删除场景',
+                        style: TextStyle(
+                          color: AppColors.dangerInk,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           const SizedBox(width: 6),
         ],

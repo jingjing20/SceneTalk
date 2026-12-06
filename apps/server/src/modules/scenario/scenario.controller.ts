@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -81,5 +82,14 @@ export class ScenarioController {
     @Body() body: unknown,
   ): Promise<LearningPathDetail> {
     return this.scenarioService.patchPath(user.userId, scenarioId, pathId, body);
+  }
+
+  @Delete(':scenarioId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteScenario(
+    @CurrentUser() user: AuthUser,
+    @Param('scenarioId') scenarioId: string,
+  ): Promise<void> {
+    return this.scenarioService.deleteScenario(user.userId, scenarioId);
   }
 }
