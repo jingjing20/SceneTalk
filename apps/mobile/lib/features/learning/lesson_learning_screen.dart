@@ -31,7 +31,6 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
   bool _loading = true;
   bool _autoTriggerSent = false;
   bool _submittingRegenerate = false;
-  bool _savingCompletion = false;
   String? _loadError;
 
   String _activeSection = 'expressions';
@@ -261,13 +260,9 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
       nextSet.add(knowledgeItemId);
     }
 
-    final currentStatus = _data?.progress.status ?? 'not_started';
-    final nextStatus =
-        currentStatus == 'completed' ? 'completed' : 'in_progress';
-
     setState(() => _checkedIds = nextSet);
     await _syncProgressSilently(
-      status: nextStatus,
+      status: 'in_progress',
       lastSection: _activeSection,
       checkedItemIds: nextSet.toList(),
     );
@@ -299,34 +294,12 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
     }
   }
 
-  Future<void> _completeLesson() async {
-    setState(() => _savingCompletion = true);
-    try {
-      final updated = await ref.read(learningRepositoryProvider).updateProgress(
-            lessonId: widget.lessonId,
-            status: 'completed',
-            lastSection: _activeSection,
-            checkedItemIds: _checkedIds.toList(),
-          );
-      if (!mounted || _data == null) return;
-      setState(() {
-        _savingCompletion = false;
-        _data = LessonMaterialResponse(
-          lesson: _data!.lesson,
-          material: _data!.material,
-          progress: updated,
-          nextLessonId: _data!.nextLessonId,
-        );
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('本课学习已完成，知识点已记录')),
-      );
-    } on ApiFailure catch (e) {
-      if (!mounted) return;
-      setState(() => _savingCompletion = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+  Future<void> _openConversation({required String mode}) async {
+    await _tts.stop();
+    if (!mounted) return;
+    await context.push('/lessons/${widget.lessonId}/conversation?mode=$mode');
+    if (mounted) {
+      await _fetchMaterial(silent: true);
     }
   }
 
@@ -396,7 +369,8 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
         ],
       ),
       body: _buildBody(material),
-      bottomNavigationBar: showTools ? _buildBottomBar() : null,
+      bottomNavigationBar:
+          _data?.lesson.communicationTask != null ? _buildBottomBar() : null,
     );
   }
 
@@ -974,7 +948,7 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
   }
 
   Widget _buildBottomBar() {
-    final isCompleted = _data?.progress.isCompleted ?? false;
+    final isPassed = _data?.progress.isCompleted ?? false;
     final nextLessonId = _data?.nextLessonId;
 
     return SafeArea(
@@ -988,84 +962,120 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      _tts.stop();
-                      context.push('/lessons/${widget.lessonId}/practice');
-                    },
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(44),
-                      side: const BorderSide(color: AppColors.brandPrimary),
-                      foregroundColor: AppColors.brandPrimary,
+            if (isPassed) ...[
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.successBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.verified_rounded,
+                      size: 16,
+                      color: AppColors.successInk,
                     ),
-                    icon: const Icon(Icons.edit_note_rounded, size: 18),
-                    label: const Text('主动练习'),
+                    SizedBox(width: 6),
+                    Text(
+                      '本课小节通关考已通过',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.successInk,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openConversation(mode: 'practice'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(44),
+                        side: const BorderSide(color: AppColors.brandAccent),
+                        foregroundColor: AppColors.brandAccent,
+                        backgroundColor: AppColors.brandAccentSoft,
+                      ),
+                      icon: const Icon(Icons.mic_none_rounded, size: 18),
+                      label: const Text('语音陪练'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openConversation(mode: 'lesson_exam'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(44),
+                        side: const BorderSide(color: AppColors.brandPrimary),
+                        foregroundColor: AppColors.brandPrimary,
+                      ),
+                      icon: const Icon(Icons.workspace_premium_outlined, size: 18),
+                      label: const Text('再次通关考'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    _tts.stop();
+                    if (nextLessonId != null && nextLessonId.isNotEmpty) {
+                      context.pushReplacement('/lessons/$nextLessonId');
+                    } else {
+                      context.pop();
+                    }
+                  },
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(46),
+                  ),
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                  label: Text(
+                    nextLessonId != null && nextLessonId.isNotEmpty
+                        ? '继续下一课'
+                        : '返回路径查看大考',
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      _tts.stop();
-                      context.push('/lessons/${widget.lessonId}/conversation');
-                    },
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(44),
-                      side: const BorderSide(color: AppColors.brandAccent),
-                      foregroundColor: AppColors.brandAccent,
-                      backgroundColor: AppColors.brandAccentSoft,
+              ),
+            ] else ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openConversation(mode: 'practice'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                        side: const BorderSide(color: AppColors.brandAccent),
+                        foregroundColor: AppColors.brandAccent,
+                        backgroundColor: AppColors.brandAccentSoft,
+                      ),
+                      icon: const Icon(Icons.mic_none_rounded, size: 18),
+                      label: const Text('语音陪练'),
                     ),
-                    icon: const Icon(Icons.mic_none_rounded, size: 18),
-                    label: const Text('语音陪练'),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: isCompleted
-                  ? FilledButton.icon(
-                      onPressed: () {
-                        if (nextLessonId != null && nextLessonId.isNotEmpty) {
-                          context.pushReplacement('/lessons/$nextLessonId');
-                        } else {
-                          context.pop();
-                        }
-                      },
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => _openConversation(mode: 'lesson_exam'),
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(48),
                       ),
-                      icon: const Icon(
-                        Icons.check_circle_outline_rounded,
-                        size: 18,
-                      ),
-                      label: Text(
-                        nextLessonId != null && nextLessonId.isNotEmpty
-                            ? '继续下一课'
-                            : '已完成·返回',
-                      ),
-                    )
-                  : FilledButton(
-                      onPressed: _savingCompletion ? null : _completeLesson,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48),
-                      ),
-                      child: _savingCompletion
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Text('完成本课学习'),
+                      icon: const Icon(Icons.workspace_premium_rounded, size: 18),
+                      label: const Text('小节通关考'),
                     ),
-            ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

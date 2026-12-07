@@ -10,7 +10,7 @@ export const generateMaterialSchema = z.object({
 });
 
 export const updateProgressSchema = z.object({
-  status: z.enum(['not_started', 'in_progress', 'completed']).optional(),
+  status: z.enum(['not_started', 'in_progress']).optional(),
   lastSection: z.enum(['overview', 'expressions', 'dialogue']).optional(),
   checkedItemIds: z.array(z.string().uuid('Invalid knowledge item id')).max(30).optional(),
 });

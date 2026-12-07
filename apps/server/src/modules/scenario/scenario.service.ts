@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common';
 import {
   AssistanceLevel,
+  ConversationSessionMode,
+  ConversationSessionStatus,
   EvidenceOutcome,
   EvidenceSourceType,
   LearningPathStatus,
@@ -51,6 +53,7 @@ export interface ScenarioListItem {
   latestPathStatus: LearningPathStatus | null;
   lessonCount: number;
   completedLessonCount: number;
+  scenarioExamPassed: boolean;
   nextLessonTitle: string | null;
   updatedAt: string;
 }
@@ -74,6 +77,11 @@ export interface LearningPathDetail {
   assumptions: string[];
   failureCode: string | null;
   failureMessage: string | null;
+  passedLessonCount: number;
+  totalLessonCount: number;
+  scenarioExamUnlocked: boolean;
+  scenarioExamPassed: boolean;
+  scenarioExamBestAssistance: AssistanceLevel | null;
   modules: Array<{
     id: string;
     title: string;
@@ -87,6 +95,7 @@ export interface LearningPathDetail {
     sortOrder: number;
     previewExpressions: string[];
     progressStatus: LessonProgressStatus;
+    lessonExamPassed: boolean;
     hasMaterial: boolean;
     taskMastery: TaskMasteryStatus;
     communicationTask: {
@@ -129,6 +138,16 @@ export class ScenarioService {
           orderBy: { version: 'desc' },
           take: 1,
           include: {
+            conversationSessions: {
+              where: {
+                userId,
+                mode: ConversationSessionMode.scenario_exam,
+                status: ConversationSessionStatus.completed,
+                passed: true,
+              },
+              take: 1,
+              select: { id: true },
+            },
             lessons: {
               where: { archivedAt: null },
               orderBy: { sortOrder: 'asc' },
@@ -139,6 +158,22 @@ export class ScenarioService {
                   where: { userId },
                   take: 1,
                   select: { status: true },
+                },
+                conversationSessions: {
+                  where: {
+                    userId,
+                    mode: {
+                      in: [
+                        ConversationSessionMode.practice,
+                        ConversationSessionMode.lesson_exam,
+                      ],
+                    },
+                  },
+                  select: {
+                    mode: true,
+                    status: true,
+                    passed: true,
+                  },
                 },
               },
             },
@@ -151,17 +186,26 @@ export class ScenarioService {
       const latestPath = scenario.paths[0];
       const lessons = latestPath?.lessons ?? [];
       const lessonCount = lessons.length;
-      const completedLessonCount = lessons.filter(
-        (lesson) => lesson.progress[0]?.status === LessonProgressStatus.completed,
+      const derivedLessons = lessons.map((lesson) => ({
+        title: lesson.title,
+        status: this.deriveLessonProgressStatus(
+          lesson.progress,
+          lesson.conversationSessions,
+        ),
+      }));
+      const completedLessonCount = derivedLessons.filter(
+        (lesson) => lesson.status === LessonProgressStatus.completed,
       ).length;
+      const scenarioExamPassed =
+        (latestPath?.conversationSessions?.length ?? 0) > 0;
 
       let nextLessonTitle: string | null = null;
       if (latestPath?.status === LearningPathStatus.succeeded && lessonCount > 0) {
-        const inProgressLesson = lessons.find(
-          (lesson) => lesson.progress[0]?.status === LessonProgressStatus.in_progress,
+        const inProgressLesson = derivedLessons.find(
+          (lesson) => lesson.status === LessonProgressStatus.in_progress,
         );
-        const firstUnfinishedLesson = lessons.find(
-          (lesson) => lesson.progress[0]?.status !== LessonProgressStatus.completed,
+        const firstUnfinishedLesson = derivedLessons.find(
+          (lesson) => lesson.status !== LessonProgressStatus.completed,
         );
         nextLessonTitle = (inProgressLesson ?? firstUnfinishedLesson)?.title ?? null;
       }
@@ -172,6 +216,7 @@ export class ScenarioService {
         latestPathStatus: latestPath?.status ?? null,
         lessonCount,
         completedLessonCount,
+        scenarioExamPassed,
         nextLessonTitle,
         updatedAt: scenario.updatedAt.toISOString(),
       };
@@ -327,6 +372,15 @@ export class ScenarioService {
           orderBy: { version: 'desc' },
           take: 1,
           include: {
+            conversationSessions: {
+              where: {
+                userId,
+                mode: ConversationSessionMode.scenario_exam,
+                status: ConversationSessionStatus.completed,
+                passed: true,
+              },
+              select: { highestAssistanceLevel: true },
+            },
             modules: {
               orderBy: { sortOrder: 'asc' },
             },
@@ -352,6 +406,22 @@ export class ScenarioService {
                   where: { userId },
                   take: 1,
                   select: { status: true },
+                },
+                conversationSessions: {
+                  where: {
+                    userId,
+                    mode: {
+                      in: [
+                        ConversationSessionMode.practice,
+                        ConversationSessionMode.lesson_exam,
+                      ],
+                    },
+                  },
+                  select: {
+                    mode: true,
+                    status: true,
+                    passed: true,
+                  },
                 },
                 materials: {
                   where: { status: LessonMaterialStatus.succeeded },
@@ -576,16 +646,54 @@ export class ScenarioService {
     const refreshed = await this.prisma.learningPath.findUniqueOrThrow({
       where: { id: pathId },
       include: {
+        conversationSessions: {
+          where: {
+            userId,
+            mode: ConversationSessionMode.scenario_exam,
+            status: ConversationSessionStatus.completed,
+            passed: true,
+          },
+          select: { highestAssistanceLevel: true },
+        },
         modules: { orderBy: { sortOrder: 'asc' } },
         lessons: {
           where: { archivedAt: null },
           orderBy: { sortOrder: 'asc' },
           include: {
-            communicationTask: true,
+            communicationTask: {
+              include: {
+                evidenceRecords: {
+                  where: {
+                    userId,
+                    sourceType: EvidenceSourceType.conversation,
+                  },
+                  select: {
+                    outcome: true,
+                    assistanceLevel: true,
+                  },
+                },
+              },
+            },
             progress: {
               where: { userId },
               take: 1,
               select: { status: true },
+            },
+            conversationSessions: {
+              where: {
+                userId,
+                mode: {
+                  in: [
+                    ConversationSessionMode.practice,
+                    ConversationSessionMode.lesson_exam,
+                  ],
+                },
+              },
+              select: {
+                mode: true,
+                status: true,
+                passed: true,
+              },
             },
             materials: {
               where: { status: LessonMaterialStatus.succeeded },
@@ -660,6 +768,34 @@ export class ScenarioService {
     return cleaned.length > 24 ? `${cleaned.slice(0, 24)}...` : cleaned;
   }
 
+  private deriveLessonProgressStatus(
+    progress?: Array<{ status: LessonProgressStatus }>,
+    sessions?: Array<{
+      mode: ConversationSessionMode;
+      status: ConversationSessionStatus;
+      passed: boolean | null;
+    }>,
+  ): LessonProgressStatus {
+    const lessonSessions = sessions ?? [];
+    const passedExam = lessonSessions.some(
+      (s) =>
+        s.mode === ConversationSessionMode.lesson_exam &&
+        s.status === ConversationSessionStatus.completed &&
+        s.passed === true,
+    );
+    if (passedExam) {
+      return LessonProgressStatus.completed;
+    }
+    const rawProgress = progress?.[0]?.status;
+    if (
+      lessonSessions.length > 0 ||
+      (rawProgress !== undefined && rawProgress !== LessonProgressStatus.not_started)
+    ) {
+      return LessonProgressStatus.in_progress;
+    }
+    return LessonProgressStatus.not_started;
+  }
+
   private mapPathDetail(pathRecord: {
     id: string;
     version: number;
@@ -667,6 +803,7 @@ export class ScenarioService {
     assumptionsJson: unknown;
     failureCode: string | null;
     failureMessage: string | null;
+    conversationSessions?: Array<{ highestAssistanceLevel: AssistanceLevel }>;
     modules: Array<{ id: string; title: string; sortOrder: number }>;
     lessons: Array<{
       id: string;
@@ -676,6 +813,11 @@ export class ScenarioService {
       sortOrder: number;
       previewExpressionsJson: unknown;
       progress?: Array<{ status: LessonProgressStatus }>;
+      conversationSessions?: Array<{
+        mode: ConversationSessionMode;
+        status: ConversationSessionStatus;
+        passed: boolean | null;
+      }>;
       materials?: Array<{ status: LessonMaterialStatus }>;
       communicationTask: {
         id: string;
@@ -692,19 +834,12 @@ export class ScenarioService {
       ? pathRecord.assumptionsJson.filter((item): item is string => typeof item === 'string')
       : [];
 
-    return {
-      id: pathRecord.id,
-      version: pathRecord.version,
-      status: pathRecord.status,
-      assumptions,
-      failureCode: pathRecord.failureCode,
-      failureMessage: pathRecord.failureMessage,
-      modules: pathRecord.modules.map((mod) => ({
-        id: mod.id,
-        title: mod.title,
-        sortOrder: mod.sortOrder,
-      })),
-      lessons: pathRecord.lessons.map((lesson) => ({
+    const mappedLessons = pathRecord.lessons.map((lesson) => {
+      const progressStatus = this.deriveLessonProgressStatus(
+        lesson.progress,
+        lesson.conversationSessions,
+      );
+      return {
         id: lesson.id,
         moduleId: lesson.moduleId,
         title: lesson.title,
@@ -715,7 +850,8 @@ export class ScenarioService {
               (item): item is string => typeof item === 'string',
             )
           : [],
-        progressStatus: lesson.progress?.[0]?.status ?? LessonProgressStatus.not_started,
+        progressStatus,
+        lessonExamPassed: progressStatus === LessonProgressStatus.completed,
         hasMaterial: (lesson.materials?.length ?? 0) > 0,
         taskMastery: lesson.communicationTask
           ? deriveTaskMastery(lesson.communicationTask.evidenceRecords ?? [])
@@ -727,7 +863,44 @@ export class ScenarioService {
               successCriteria: lesson.communicationTask.successCriteria,
             }
           : null,
+      };
+    });
+
+    const totalLessonCount = mappedLessons.length;
+    const passedLessonCount = mappedLessons.filter(
+      (lesson) => lesson.lessonExamPassed,
+    ).length;
+    const passedScenarioExams = pathRecord.conversationSessions ?? [];
+    const scenarioExamPassed = passedScenarioExams.length > 0;
+    const scenarioExamBestAssistance: AssistanceLevel | null = !scenarioExamPassed
+      ? null
+      : passedScenarioExams.some(
+            (s) => s.highestAssistanceLevel === AssistanceLevel.none,
+          )
+        ? AssistanceLevel.none
+        : AssistanceLevel.hint;
+
+    return {
+      id: pathRecord.id,
+      version: pathRecord.version,
+      status: pathRecord.status,
+      assumptions,
+      failureCode: pathRecord.failureCode,
+      failureMessage: pathRecord.failureMessage,
+      passedLessonCount,
+      totalLessonCount,
+      scenarioExamUnlocked:
+        pathRecord.status === LearningPathStatus.succeeded &&
+        totalLessonCount > 0 &&
+        passedLessonCount === totalLessonCount,
+      scenarioExamPassed,
+      scenarioExamBestAssistance,
+      modules: pathRecord.modules.map((mod) => ({
+        id: mod.id,
+        title: mod.title,
+        sortOrder: mod.sortOrder,
       })),
+      lessons: mappedLessons,
     };
   }
 }

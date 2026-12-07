@@ -4,50 +4,45 @@ module: conversation
 slice: I4
 ---
 
-# 轮次式语音陪练、渐进提示与单次任务反馈
+# 轮次式语音陪练、小节通关考与场景综合大考
 
 ## 1. 目标与非目标
 
 - **目标**：
-  - 围绕单节课程的沟通任务（`CommunicationTask`），提供 **4–8 轮**的轮次式角色扮演语音陪练（`客户端录音 -> 服务端 STT -> LLM 角色回复 -> 客户端原生 TTS 播报`），同时保留文字输入兜底；
+  - 统一基于 `ConversationSession` 承载三种轮次式语音实战模式（`客户端录音 -> 服务端 STT -> LLM 角色回复 -> 客户端原生 TTS 播报`，全模式保留静音环境文字输入兜底）：
+    1. **语音陪练（`practice`）**：围绕单课 `CommunicationTask`，4–8 轮角色扮演，开放完整三档渐进辅助（`none` / `hint` / `full_reference`），用于无压力开口练习；
+    2. **小节通关考（`lesson_exam`）**：围绕单课 `CommunicationTask` 的正式实战考核（最多 8 轮），**禁用完整参考表达（`full_reference`），整场最多允许使用 1 次关键词提示（`hint`）**，输出逐条验收清单（`checklist`）；确定性通过后直接判定该小节「已通关」；
+    3. **场景综合大考（`scenario_exam`）**：当前路径所有未归档小节全部通过 `lesson_exam` 后解锁，串联整个场景所有核心沟通目标进行一场连续多阶段无参考语音实战（8–12 轮，整场同样最多允许 1 次关键词提示、禁用 `full_reference`），输出分小节目标的综合成绩单，确定性通过后判定整个场景「已通关」；
   - 支持通过服务端环境变量选择 Groq 或硅基流动转写。每个启用的供应商及模型组合都须通过独立实测，验证其逐字忠实转写能力；
-  - 在对话中提供与 I3 一致的三档渐进辅助（`无提示 none` -> `关键词/句型提示 hint` -> `完整参考表达 full_reference`），以及 AI 台词的按需中文译文与重听控制；
-  - 对话结束（AI 判定任务达成、达到轮次上限或用户主动结束）后生成有依据的单次任务反馈，并追加写入不可变的 `evidence_records`（`source_type = 'conversation'`）与 `error_records`，为 I5 掌握度派生提供权威事实依据。
+  - 对话结束（AI 判定任务达成、达到轮次上限或用户主动结束）后生成有依据的评估反馈，追加写入不可变的 `evidence_records`（`source_type = 'conversation'`）与 `error_records`，并将用户在对话中准确主动使用的本课/本场景知识点（`demonstratedKnowledgeItemIds`）沉淀为独立知识点证据，驱动 `MasteryState` 确定性更新与复习闭环。
 - **非目标**：
   - 不实现实时全双工语音流、打断播报或 WebSocket 音频传输（归属 V0.2）；
   - 不实现音素级高精度发音评分，绝不基于转写文本伪造发音分数；
-  - 不实现教学 / 练习 / 实战三种独立陪练模式的完整交互差异（V0.1 统一采用“默认真实沟通 + 按需渐进提示”模式）；
-  - 不实现 `MasteryState` 确定性状态机派生与待复习列表（归属 I5）；
   - 不持久化原始录音文件至本地永久存储或云端对象存储。
 
 ## 2. 用户流程与交互边界
 
-1. **陪练入口与会话恢复**：
-   - 在课程学习页（`LessonLearningScreen`）底部操作区提供“语音陪练”入口，点击进入 `/lessons/:lessonId/conversation`；
-   - 进入页面先查询 `GET /api/v1/lessons/:lessonId/conversations/latest`：
-     - 若存在 `status = active` 的未完成会话，直接恢复全部历史轮次与当前轮渐进辅助内容，并自动触发原生 TTS 朗读最新一条 AI 轮次台词，支持断点续练；
-     - 若存在 `status = completed` 的会话，默认展示上次任务反馈页，并提供“再来一轮陪练”按钮；
-     - 若尚无会话，自动携带新 UUID `idempotencyKey` 调用 `POST /api/v1/lessons/:lessonId/conversations` 开场（展示简洁加载卡，2–5s 返回 AI 角色设定、首句开场白与首轮提示包，并自动触发原生 TTS 朗读）。
+1. **入口与会话恢复**：
+   - **课程内入口（`LessonLearningScreen`）**：底部提供「语音陪练」（`/lessons/:lessonId/conversation?mode=practice`）与「小节通关考」（`/lessons/:lessonId/conversation?mode=lesson_exam`）；
+   - **场景大考入口（`ScenarioDetailScreen`）**：路径底部展示「场景综合大考」卡片，未全部小节通关时展示锁定态与剩余小节数；全部小节通关后解锁，点击进入 `/scenarios/:scenarioId/exam`；
+   - 进入页面先查询对应 `latest` 接口（课程按 `mode` 隔离，互不覆盖彼此活跃会话）：
+     - 若存在 `status = active` 的未完成会话，直接恢复全部历史轮次、已用提示次数与当前轮辅助内容，并自动触发原生 TTS 朗读最新一条 AI 台词；
+     - 若存在 `status = completed` 的会话，默认展示上次反馈/成绩单，并提供「再来一轮陪练」/「重新挑战考试」按钮；
+     - 若尚无会话，自动携带新 UUID `idempotencyKey` 开场并朗读首句开场白。
 2. **轮次式语音交互与转写确认**：
-   - 顶部栏展示课程标题、语速切换（`1.0x / 0.75x`）、轮次进度（如 `第 2 / 8 轮`）及“结束并反馈”按钮（`turnCount >= 1` 时可用）；上方为可折叠的本课沟通任务卡（对方角色 + 任务目标）。
-   - AI 消息气泡默认仅显示英文台词，附带“重听”和“查看译文”开关；收到 AI 新回复后自动调用客户端 `flutter_tts` 朗读。
-   - 用户发言区默认采用语音模式：点击“开始录音 / 结束录音”（`m4a` AAC，16kHz 单声道，单次上限 60 秒；首次使用时请求麦克风权限，拒绝时给出清晰引导并允许切换文字兜底）。
-   - 结束录音后调用 `POST /api/v1/conversations/:sessionId/transcribe`：
-     - 成功后在底部展示待发送转写卡片（只读展示识别文本，不开放手工编辑改写以避免伪造口语证据），提供“重录”与“发送”按钮；
-     - 若 STT 失败，保留本轮本地临时音频文件，展示错误信息与“重新识别 / 重录”按钮，不污染会话记录。
-   - 同时在输入区右侧提供“切至文字输入”切换按钮，方便静音环境或无麦克风设备跑通完整流程（标记 `inputMode = text`）。
-3. **当前轮渐进辅助**：
-   - 底部常驻“关键词提示”与“看参考表达”胶囊按钮，直接展开当前最新 AI 轮次下发的 `nextTurnAssist`（零额外网络等待）；
-   - 点击“关键词提示”将本轮 `assistanceLevel` 升至 `hint`，点击“看参考表达”升至 `full_reference`；发送新轮次后下一轮自动重置为 `none`。
-4. **提交发言、AI 回复与任务结束**：
-   - 点击“发送”携带本轮 `assistanceLevel`、`inputMode` 与新 UUID `idempotencyKey` 调用 `POST /api/v1/conversations/:sessionId/turns`；
-   - 若 LLM 回复超时或报错，待发送文本保留在客户端，用户点击“重试发送”直接复用相同 `idempotencyKey` 重试，无需重录、不重复消耗 STT；
-   - 当 AI 标记 `shouldWrapUp = true` 或达到 `maxTurns`（8 轮）时，顶部/底部明确提示“本次对话已到收尾节点，点击查看任务反馈”；用户亦可随时在完成至少 1 轮发言后点击“结束并反馈”。
-5. **单次任务反馈与重启恢复**：
-   - 调用 `POST /api/v1/conversations/:sessionId/finish`（携带 `idempotencyKey`），2–6s 返回任务级评估报告：
-     - 任务结果（`任务达成 pass` / `基本达成，有改进点 partial` / `尚未达成 fail`）与整场最高辅助等级标签（`全程独立完成` / `借助提示` / `借助完整参考`）；
-     - 总体评价、沟通亮点（1–3 条）、具体语言改进点（`你的表达 -> 更地道说法 + 原因`，支持点击 TTS 朗读推荐表达）；
-   - 底部提供“再来一轮陪练”（`forceNew = true`）与“返回课程”。重启 APP 后重进本页可直接恢复上次状态或反馈。
+   - 顶部栏展示模式标签（陪练 / 小节通关考 / 场景综合大考）、课程或场景标题、语速切换（`1.0x / 0.75x`）与「结束反馈 / 交卷评分」按钮（`turnCount >= 1` 时可用）；上方为可折叠的目标任务卡（单课目标或全场景分小节目标清单）。
+   - AI 消息气泡默认仅显示英文台词，附带「重听」和「查看译文」开关；收到 AI 新回复后自动朗读。
+   - 用户发言区默认采用语音模式（`m4a` AAC，上限 60 秒）；转写完成后只读展示待发送文本，提供「重录」与「发送」；同时保留右侧「文字输入」切换按钮作为静音环境兜底（标记 `inputMode = text`）。
+3. **模式差异化的辅助控制**：
+   - `practice` 模式：底部常驻「关键词提示」与「看参考表达」，不限次数；
+   - `lesson_exam` / `scenario_exam` 考试模式：**完全隐藏并服务端禁止「看参考表达」**，底部展示「关键词提示（剩余 `remainingHints / 1`）」；整场一旦在任意一轮使用并提交后即锁定为「提示已用完」。
+4. **提交发言、AI 回复与收尾**：
+   - 点击发送调用 `POST /api/v1/conversations/:sessionId/turns`；失败时保留待发文本并复用 `idempotencyKey` 重试；
+   - 达到 `shouldWrapUp = true` 或 `maxTurns` 时提示收尾并引导交卷评分。
+5. **反馈报告、通关判定与重启恢复**：
+   - 调用 `POST /api/v1/conversations/:sessionId/finish` 返回评估报告：
+     - 考试模式醒目展示「已通关 / 未通过」结果横幅、提示使用情况（如 `零提示独立通关` / `使用 1 次提示通关`）、逐条目标验收清单（`checklist`）、沟通亮点与语言改进点；
+     - 小节通关考通过后自动同步该课状态为 `completed`（已通关）；全部小节通关后自动解锁场景综合大考；场景大考通过后标记该场景已通关。
 
 ## 3. 业务规则与不变量
 
@@ -60,15 +55,26 @@ slice: I4
   - 默认若该课已存在 `status = active` 的会话且未传 `forceNew = true`，直接返回该活跃会话（`200`），避免重复扣费；传 `forceNew = true` 时在短事务内将旧 `active` 会话标记为 `abandoned`（保留历史记录不删除），再创建新会话；
   - 同一 `(session_id, idempotency_key)` 重复提交用户轮次时，直接返回已落库的该轮用户消息与对应 AI 回复，不重复调用模型、不产生重复轮次；
   - 同一会话重复调用 `finish`（或已处于 `completed` 状态）时，直接返回已落库的反馈与 `evidenceId`，绝不重复写入 `evidence_records` 或 `error_records`。
+- **考场规则与服务端强制护栏**：
+  - 课程陪练（`practice`）默认 `maxTurns = 8`、`maxHints = null`（不限提示）；
+  - 小节通关考（`lesson_exam`）默认 `maxTurns = 8`、`maxHints = 1`；
+  - 场景综合大考（`scenario_exam`）默认 `maxTurns = clamp(activeLessons.length * 2 + 2, 8, 12)`、`maxHints = 1`；前置门禁要求当前最新 `succeeded` 路径下**全部未归档小节**均存在至少一次 `passed = true` 的 `lesson_exam`（否则返回 `409 SCENARIO_EXAM_LOCKED`）；
+  - 在 `lesson_exam` / `scenario_exam` 模式下：
+    - 响应中的 `coachHint` 不向客户端下发 `fullReferenceEn`（置为空串或省略）；
+    - `POST /turns` 收到 `assistanceLevel = 'full_reference'` 直接返回 `400 EXAM_ASSISTANCE_NOT_ALLOWED`；
+    - `POST /turns` 收到 `assistanceLevel = 'hint'` 且 `session.hintCount >= session.maxHints` 时返回 `400 EXAM_HINT_LIMIT_REACHED`；合法使用 `hint` 提交后 `session.hintCount` 原子加 1；
+  - 确定性通关判定（服务端权威计算，不可被客户端篡改）：
+    - `passed = (outcome === 'pass') && (highestAssistanceLevel !== 'full_reference') && (hintCount <= (maxHints ?? 1)) && checklistAllPassed`；
+    - `lesson_exam` 判定 `passed = true` 时，在同一短事务内同步 `lesson_progress.status = completed` 与 `completed_at`；已通关的课程若后续重考未通过，不得撤销既有通关状态。
 - **轮次与配额护栏**：
-  - 单会话最大用户轮次 `maxTurns = 8`；已达上限时 `POST /turns` 返回 `409 SESSION_TURN_LIMIT_REACHED` 并引导结束评估；
+  - 已达 `maxTurns` 上限时 `POST /turns` 返回 `409 SESSION_TURN_LIMIT_REACHED` 并引导结束评估；
   - STT 转写与每次 LLM 调用均计入 `AiQuotaService` 单日配额保护；
   - 原始音频文件上限 **5 MB**、允许格式 `m4a / mp4 / wav / mp3 / webm`，服务端收到后仅存于内存缓冲区转发至 `SttClient`，请求结束即释放，严禁写入磁盘、数据库或常规日志。
 - **辅助等级单调与 Evidence 不可变不变量**：
   - `session.highestAssistanceLevel` 按 `none < hint < full_reference` 单调递增，每次有效用户轮次提交时更新为 `max(session.highestAssistanceLevel, turn.assistanceLevel)`；
-  - 结束会话时必须追加写入 1 条不可变 `evidence_records`（`source_type = 'conversation'`，`lesson_id`，`communication_task_id`，`conversation_session_id`，`assistance_level = session.highestAssistanceLevel`，`outcome`，`feedback_json`），并将有效纠错逐条写入 `error_records`；
-  - 删除/放弃会话不得删除历史 `evidence_records`（外键 `onDelete: SetNull`）；
-  - 与 I5 边界：若反馈命中本课某个 `knowledge_item_id` 且其当前状态为 `unseen`，仅推进至 `exposed`，绝不直接标为 `independent`。
+  - 结束会话时必须追加写入 1 条会话级不可变 `evidence_records`（`source_type = 'conversation'`，`lesson_id`，`communication_task_id`，`conversation_session_id`，`knowledge_item_id = null`，`assistance_level = session.highestAssistanceLevel`，`outcome`，`feedback_json`），并将有效纠错逐条写入 `error_records`；
+  - 同时，对于模型识别出用户准确主动使用的有效知识点（`demonstratedKnowledgeItemIds`，剔除同时出现在 `corrections` 中的 ID），逐条追加写入知识点级 `evidence_records`（`source_type = 'conversation'`，`knowledge_item_id = id`，`communication_task_id = null`，`assistance_level = session.highestAssistanceLevel`，`outcome = 'pass'`）并触发 `MasteryDerivationService` 重算；遵循铁律：若本次使用了 `hint` 或 `full_reference`，知识点最高仅升至 `assisted`，绝不误判为 `independent`；
+  - 删除/放弃会话不得删除历史 `evidence_records`（外键 `onDelete: SetNull`）。
 
 ## 4. 状态流转与异常处理
 
@@ -106,11 +112,13 @@ stateDiagram-v2
 
 | 方法与路径 | 说明 | 核心请求 / 响应 |
 | --- | --- | --- |
-| `GET /api/v1/lessons/:lessonId/conversations/latest` | 获取课程最近一次陪练会话、全部轮次与任务反馈 | 响应 `200`：`{ lesson: { id, title, communicationTask }, session: { id, status, partnerRole, sceneContextZh, maxTurns, turnCount, highestAssistanceLevel, evidenceId, summaryFeedback, startedAt, completedAt, turns: [{ id, turnIndex, speaker, textEn, translationZh, inputMode, assistanceLevel, coachHint, createdAt }] } \| null }` |
-| `POST /api/v1/lessons/:lessonId/conversations` | 开始新陪练（或返回现有 `active` 会话） | 请求：`{ idempotencyKey, forceNew? }`；已有活跃会话且非强制返回 `200`，新建返回 `201`，结构同上 `session` |
-| `POST /api/v1/conversations/:sessionId/transcribe` | 临时转写用户语音（不落盘、不改会话状态） | 请求：`multipart/form-data`（字段 `audio`）；响应 `200`：`{ transcript, durationMs, model }`，供应商未返回时长时 `durationMs` 为 `null` |
-| `POST /api/v1/conversations/:sessionId/turns` | 提交单轮发言并获取 AI 角色回复与下一轮辅助包 | 请求：`{ textEn, inputMode: "voice" \| "text", assistanceLevel: "none" \| "hint" \| "full_reference", sttDurationMs?, idempotencyKey }`；响应 `201`：`{ session: { id, status, turnCount, maxTurns, highestAssistanceLevel }, userTurn, assistantTurn, shouldWrapUp }` |
-| `POST /api/v1/conversations/:sessionId/finish` | 结束当前会话并生成单次任务反馈，追加写入 `Evidence` 与 `ErrorRecord` | 请求：`{ idempotencyKey }`；响应 `200`：`{ sessionId, status: "completed", evidenceId, highestAssistanceLevel, outcome, overallFeedback, strengths, corrections, completedAt }` |
+| `GET /api/v1/lessons/:lessonId/conversations/latest` | 获取课程最近一次陪练或小节考会话（支持 `?mode=practice\|lesson_exam`，默认 `practice`） | 响应 `200`：`{ lesson: { id, scenarioId, title, nextLessonId, lessonExamPassed, communicationTask }, session: ConversationSessionDto \| null }` |
+| `POST /api/v1/lessons/:lessonId/conversations` | 开始新陪练或小节考（或返回同 `mode` 下现有 `active` 会话） | 请求：`{ idempotencyKey, forceNew?, mode?: "practice" \| "lesson_exam" }`；已有活跃会话且非强制返回 `200`，新建返回 `201`，结构同 `ConversationSessionDto` |
+| `GET /api/v1/scenarios/:scenarioId/exam/latest` | 获取场景综合大考解锁状态、目标列表与最近一次大考会话 | 响应 `200`：`{ scenario: { id, title, unlocked, passedLessonCount, totalLessonCount, examPassed, tasks }, session: ConversationSessionDto \| null }` |
+| `POST /api/v1/scenarios/:scenarioId/exam` | 开始或恢复场景综合大考（全部小节未通关时返回 `409 SCENARIO_EXAM_LOCKED`） | 请求：`{ idempotencyKey, forceNew? }`；返回 `200/201` `ConversationSessionDto` |
+| `POST /api/v1/conversations/:sessionId/transcribe` | 临时转写用户语音（不落盘、不改会话状态，三模式共用） | 请求：`multipart/form-data`（字段 `audio`）；响应 `200`：`{ transcript, durationMs, model }`，供应商未返回时长时 `durationMs` 为 `null` |
+| `POST /api/v1/conversations/:sessionId/turns` | 提交单轮发言并获取 AI 角色回复与下一轮辅助包（三模式共用；考试模式强制校验提示上限与禁用参考答案） | 请求：`{ textEn, inputMode: "voice" \| "text", assistanceLevel: "none" \| "hint" \| "full_reference", sttDurationMs?, idempotencyKey }`；响应 `201`：`{ session: { id, mode, status, turnCount, maxTurns, hintCount, maxHints, highestAssistanceLevel }, userTurn, assistantTurn, shouldWrapUp }` |
+| `POST /api/v1/conversations/:sessionId/finish` | 结束当前会话并生成评估/成绩单，写入 `Evidence` 与 `ErrorRecord`，考试通过同步课程/场景通关态 | 请求：`{ idempotencyKey }`；响应 `200`：`{ sessionId, mode, status: "completed", evidenceId, highestAssistanceLevel, hintCount, maxHints, passed, outcome, overallFeedback, strengths, checklist, corrections, demonstratedKnowledgeItemIds, completedAt }` |
 
 ### 配置变更（`.env.example`）
 
@@ -129,12 +137,13 @@ stateDiagram-v2
 ### 数据模型与迁移（PostgreSQL，`snake_case`）
 
 新增枚举：
+- `ConversationSessionMode`: `practice | lesson_exam | scenario_exam`
 - `ConversationSessionStatus`: `active | completed | abandoned`
 - `ConversationSpeaker`: `assistant | user`
 - `ConversationInputMode`: `voice | text`
 
 新增表与变更：
-- `conversation_sessions`：`id`, `user_id`, `lesson_id`, `communication_task_id`, `idempotency_key`, `status`, `partner_role`, `scene_context_zh`, `max_turns` (default `8`), `turn_count` (default `0`), `highest_assistance_level` (`AssistanceLevel`, default `none`), `summary_feedback_json` (nullable), `evidence_id` (nullable), `started_at`, `completed_at` (nullable), `created_at`, `updated_at`；唯一索引 `(user_id, lesson_id, idempotency_key)`；索引 `(user_id, lesson_id, created_at)`。
+- `conversation_sessions`：`id`, `user_id`, `mode` (`ConversationSessionMode`, default `practice`), `scenario_id` (nullable), `learning_path_id` (nullable), `lesson_id` (nullable，场景大考为空), `communication_task_id` (nullable，场景大考为空), `idempotency_key`, `status`, `partner_role`, `scene_context_zh`, `max_turns` (default `8`), `turn_count` (default `0`), `hint_count` (default `0`), `max_hints` (nullable), `passed` (nullable boolean), `highest_assistance_level` (`AssistanceLevel`, default `none`), `summary_feedback_json` (nullable), `evidence_id` (nullable), `started_at`, `completed_at` (nullable), `created_at`, `updated_at`；唯一索引 `(user_id, lesson_id, idempotency_key)`、`(user_id, scenario_id, idempotency_key)`；索引 `(user_id, lesson_id, mode, created_at)`、`(user_id, scenario_id, mode, created_at)`。
 - `conversation_turns`：`id`, `session_id`, `turn_index`, `speaker`, `text_en`, `translation_zh` (nullable), `input_mode` (nullable), `assistance_level` (nullable), `idempotency_key` (nullable), `stt_duration_ms` (nullable), `coach_hint_json` (nullable), `created_at`；唯一索引 `(session_id, turn_index)`、`(session_id, idempotency_key)`。
 - `evidence_records`（增量变更，兼容已有数据）：新增可空列 `conversation_session_id`（外键指向 `conversation_sessions.id`，`onDelete: SetNull`）及唯一索引 `(user_id, conversation_session_id, idempotency_key)`。
 
@@ -190,8 +199,17 @@ stateDiagram-v2
 ```json
 {
   "outcome": "pass | partial | fail",
-  "overallFeedback": "string (10-260 chars, 中文总评，基于沟通目标达成度先肯定再给重点建议)",
+  "overallFeedback": "string (10-320 chars, 中文总评，基于沟通目标达成度先肯定再给重点建议)",
   "strengths": ["string (1-3 条中文亮点，说明做对的沟通动作或自然表达)"],
+  "checklist": [
+    {
+      "label": "string (2-80 chars, 沟通验收点或小节目标标题)",
+      "lessonId": "uuid | null (场景大考对应小节 ID，其余可为空)",
+      "passed": "boolean",
+      "evidenceZh": "string (6-180 chars, 结合用户实际发言的简明中文依据)"
+    }
+  ],
+  "demonstratedKnowledgeItemIds": ["uuid (用户在发言中准确主动使用的本课/本场景知识点 ID 列表，可为空数组)"],
   "corrections": [
     {
       "category": "grammar | word_choice | chinglish | missing_info | tone",
@@ -205,9 +223,10 @@ stateDiagram-v2
 ```
 - **确定性红线**：
   - 语义与任务达成优先：不要求用户逐字照搬教材句子；
+  - 考试模式（`lesson_exam` / `scenario_exam`）必须返回非空 `checklist`（场景大考须覆盖全部活跃小节目标）；且若 `outcome === 'pass'`，所有 `checklist` 条目必须均为 `passed = true`；
   - 当 `outcome` 为 `partial` 或 `fail` 时，`corrections` 长度必须 `>= 1`；
-  - 严禁在 `overallFeedback` 或 `corrections` 中编造发音打分或音标评价；
-  - `knowledgeItemId` 若非空必须命中本课有效知识点 ID，否则服务端安全归置为 `null`；
+  - 严禁在 `overallFeedback`、`checklist` 或 `corrections` 中编造发音打分或音标评价；
+  - `knowledgeItemId` 与 `demonstratedKnowledgeItemIds` 若非空必须命中有效知识点 ID（否则服务端过滤），且同时出现在 `corrections` 中的知识点自动从 `demonstratedKnowledgeItemIds` 剔除；
   - 校验失败内部自动纠错重试最多 1 次，仍失败抛出 `AI_INVALID_OUTPUT`。
 
 ### Eval 样例规划

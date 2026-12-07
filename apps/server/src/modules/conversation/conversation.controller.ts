@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  Query,
   Res,
   UploadedFile,
   UseGuards,
@@ -21,6 +22,7 @@ import {
   ConversationService,
   FinishConversationResponse,
   LatestConversationResponse,
+  LatestScenarioExamResponse,
   SubmitTurnResponse,
   TranscribeAudioResponse,
 } from './conversation.service';
@@ -36,10 +38,12 @@ export class ConversationController {
   getLatestConversation(
     @CurrentUser() user: AuthUser,
     @Param('lessonId') lessonId: string,
+    @Query('mode') mode?: string,
   ): Promise<LatestConversationResponse> {
     return this.conversationService.getLatestConversation(
       user.userId,
       lessonId,
+      mode,
     );
   }
 
@@ -53,6 +57,33 @@ export class ConversationController {
     const result = await this.conversationService.startConversation(
       user.userId,
       lessonId,
+      body,
+    );
+    response.status(result.created ? HttpStatus.CREATED : HttpStatus.OK);
+    return result.session;
+  }
+
+  @Get('scenarios/:scenarioId/exam/latest')
+  getLatestScenarioExam(
+    @CurrentUser() user: AuthUser,
+    @Param('scenarioId') scenarioId: string,
+  ): Promise<LatestScenarioExamResponse> {
+    return this.conversationService.getLatestScenarioExam(
+      user.userId,
+      scenarioId,
+    );
+  }
+
+  @Post('scenarios/:scenarioId/exam')
+  async startScenarioExam(
+    @CurrentUser() user: AuthUser,
+    @Param('scenarioId') scenarioId: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.conversationService.startScenarioExam(
+      user.userId,
+      scenarioId,
       body,
     );
     response.status(result.created ? HttpStatus.CREATED : HttpStatus.OK);

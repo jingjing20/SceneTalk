@@ -96,4 +96,110 @@ describe('conversation.schema', () => {
     expect(result.data?.corrections[0]?.knowledgeItemId).toBe(validId);
     expect(result.data?.corrections[1]?.knowledgeItemId).toBeNull();
   });
+
+  it('requires non-empty checklist in lesson_exam and rejects pass with failed checklist item', () => {
+    const emptyChecklist = JSON.stringify({
+      outcome: 'pass',
+      overallFeedback: '表达非常自然，顺利完成了所有问题。',
+      strengths: ['回答清晰。'],
+      checklist: [],
+      corrections: [],
+    });
+    const emptyRes = parseAndValidateConversationEvaluation(
+      emptyChecklist,
+      new Set(),
+      { mode: 'lesson_exam' },
+    );
+    expect(emptyRes.ok).toBe(false);
+    expect(emptyRes.errorSummary).toContain('checklist');
+
+    const inconsistentPass = JSON.stringify({
+      outcome: 'pass',
+      overallFeedback: '总体不错但漏了停留时间。',
+      strengths: ['说明了观光目的。'],
+      checklist: [
+        {
+          label: '说明停留天数',
+          passed: false,
+          evidenceZh: '未提到具体停留几天。',
+        },
+      ],
+      corrections: [],
+    });
+    const inconsistentRes = parseAndValidateConversationEvaluation(
+      inconsistentPass,
+      new Set(),
+      { mode: 'lesson_exam' },
+    );
+    expect(inconsistentRes.ok).toBe(false);
+    expect(inconsistentRes.errorSummary).toContain('checklist');
+  });
+
+  it('validates scenario_exam lesson coverage and excludes errored IDs from demonstratedKnowledgeItemIds', () => {
+    const lesson1 = '11111111-1111-4111-8111-111111111111';
+    const lesson2 = '22222222-2222-4222-8222-222222222222';
+    const kiOk = '33333333-3333-4333-8333-333333333333';
+    const kiErr = '44444444-4444-4444-8444-444444444444';
+    const kiFake = '55555555-5555-4555-8555-555555555555';
+
+    const missingLessonRaw = JSON.stringify({
+      outcome: 'pass',
+      overallFeedback: '表现很好，完成了主要环节。',
+      strengths: ['沟通自然流畅。'],
+      checklist: [
+        {
+          label: '办理入住',
+          lessonId: lesson1,
+          passed: true,
+          evidenceZh: '准确报出预订姓名和房型。',
+        },
+      ],
+      demonstratedKnowledgeItemIds: [kiOk],
+      corrections: [],
+    });
+    const missingRes = parseAndValidateConversationEvaluation(
+      missingLessonRaw,
+      new Set([kiOk, kiErr]),
+      { mode: 'scenario_exam', validLessonIds: new Set([lesson1, lesson2]) },
+    );
+    expect(missingRes.ok).toBe(false);
+    expect(missingRes.errorSummary).toContain('scenario_exam');
+
+    const fullRaw = JSON.stringify({
+      outcome: 'partial',
+      overallFeedback: '入住房型沟通清楚，但退房寄行李表述略有生硬。',
+      strengths: ['入住信息核对迅速准确。'],
+      checklist: [
+        {
+          label: '办理入住',
+          lessonId: lesson1,
+          passed: true,
+          evidenceZh: '流利说出预订信息并核对房卡。',
+        },
+        {
+          label: '办理退房',
+          lessonId: lesson2,
+          passed: false,
+          evidenceZh: '寄放行李时词不达意。',
+        },
+      ],
+      demonstratedKnowledgeItemIds: [kiOk, kiErr, kiFake, kiOk],
+      corrections: [
+        {
+          category: 'word_choice',
+          originalSegment: 'put my bag here',
+          suggestedSegment: 'store my luggage here',
+          reasonZh: '酒店寄存行李更地道说法是 store my luggage。',
+          knowledgeItemId: kiErr,
+        },
+      ],
+    });
+    const fullRes = parseAndValidateConversationEvaluation(
+      fullRaw,
+      new Set([kiOk, kiErr]),
+      { mode: 'scenario_exam', validLessonIds: new Set([lesson1, lesson2]) },
+    );
+    expect(fullRes.ok).toBe(true);
+    expect(fullRes.data?.demonstratedKnowledgeItemIds).toEqual([kiOk]);
+  });
 });

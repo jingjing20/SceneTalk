@@ -319,6 +319,15 @@ class _ScenarioDetailScreenState extends ConsumerState<ScenarioDetailScreen>
 
   Future<void> _openLesson(String lessonId) async {
     await context.push('/lessons/$lessonId');
+    ref.invalidate(scenarioListProvider);
+    if (mounted) {
+      await _fetchDetail(silent: true);
+    }
+  }
+
+  Future<void> _openScenarioExam(String scenarioId) async {
+    await context.push('/scenarios/$scenarioId/exam');
+    ref.invalidate(scenarioListProvider);
     if (mounted) {
       await _fetchDetail(silent: true);
     }
@@ -730,7 +739,7 @@ class _ScenarioDetailScreenState extends ConsumerState<ScenarioDetailScreen>
                   ),
                 ),
                 Text(
-                  '共 ${path.lessons.length} 节',
+                  '已通关 ${path.passedLessonCount} / ${path.totalLessonCount} 节',
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.inkMuted,
@@ -752,7 +761,16 @@ class _ScenarioDetailScreenState extends ConsumerState<ScenarioDetailScreen>
           ] else ...[
             ..._buildComplexModules(path),
           ],
-          const SizedBox(height: 10),
+          if (path.totalLessonCount > 0) ...[
+            const SizedBox(height: 6),
+            _ScenarioCapstoneExamCard(
+              path: path,
+              onStartExam: path.scenarioExamUnlocked
+                  ? () => _openScenarioExam(detail.id)
+                  : null,
+            ),
+          ],
+          const SizedBox(height: 14),
           OutlinedButton.icon(
             onPressed: _regenerating ? null : _openRegenerateSheet,
             icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -1228,7 +1246,7 @@ class _LessonProgressBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, bg, fg) = switch (status) {
-      'completed' => ('已完成', AppColors.successBg, AppColors.successInk),
+      'completed' => ('已通关', AppColors.successBg, AppColors.successInk),
       'in_progress' => ('学习中', AppColors.brandAccentSoft, AppColors.brandAccent),
       _ => ('未开始', AppColors.surfaceMuted, AppColors.inkMuted),
     };
@@ -1246,6 +1264,168 @@ class _LessonProgressBadge extends StatelessWidget {
           fontWeight: FontWeight.w600,
           color: fg,
         ),
+      ),
+    );
+  }
+}
+
+class _ScenarioCapstoneExamCard extends StatelessWidget {
+  const _ScenarioCapstoneExamCard({
+    required this.path,
+    required this.onStartExam,
+  });
+
+  final LearningPathDetail path;
+  final VoidCallback? onStartExam;
+
+  @override
+  Widget build(BuildContext context) {
+    final unlocked = path.scenarioExamUnlocked;
+    final passed = path.scenarioExamPassed;
+    final remaining =
+        (path.totalLessonCount - path.passedLessonCount).clamp(0, 99);
+    final ratio = path.totalLessonCount <= 0
+        ? 0.0
+        : (path.passedLessonCount / path.totalLessonCount).clamp(0.0, 1.0);
+
+    final (cardBg, cardBorder, iconBg, iconColor, statusText) = passed
+        ? (
+            AppColors.successBg,
+            const Color(0xFFA6F4C5),
+            AppColors.surface,
+            AppColors.successInk,
+            path.scenarioExamBestAssistance == 'none' ? '零提示通关' : '已通关',
+          )
+        : unlocked
+            ? (
+                AppColors.brandPrimarySoft,
+                const Color(0xFFD0DFEF),
+                AppColors.surface,
+                AppColors.brandPrimary,
+                '已解锁',
+              )
+            : (
+                AppColors.surface,
+                AppColors.border,
+                AppColors.surfaceMuted,
+                AppColors.inkMuted,
+                '未解锁',
+              );
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  passed
+                      ? Icons.workspace_premium_rounded
+                      : unlocked
+                          ? Icons.flag_rounded
+                          : Icons.lock_outline_rounded,
+                  size: 20,
+                  color: iconColor,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  '场景综合大考',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  statusText,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: iconColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            passed
+                ? '你已通过本场景全部 ${path.totalLessonCount} 个环节的综合语音实战考核，可随时复盘成绩单或再次挑战零提示通关。'
+                : unlocked
+                    ? '全部 ${path.totalLessonCount} 节小节已通关！进行一场连续多环节语音实战（最多 1 次关键词提示、禁参考表达），通关后点亮本场景。'
+                    : '通过全部 ${path.totalLessonCount} 节小节通关考后解锁综合大考（当前已通关 ${path.passedLessonCount} 节，还差 $remaining 节）。',
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.inkSecondary,
+              height: 1.45,
+            ),
+          ),
+          if (!unlocked) ...[
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: ratio,
+                minHeight: 6,
+                backgroundColor: AppColors.border,
+                valueColor:
+                    const AlwaysStoppedAnimation<Color>(AppColors.brandPrimary),
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: passed
+                ? OutlinedButton.icon(
+                    onPressed: onStartExam,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: AppColors.surface,
+                      side: const BorderSide(color: AppColors.successInk),
+                      foregroundColor: AppColors.successInk,
+                    ),
+                    icon: const Icon(Icons.assignment_turned_in_outlined, size: 18),
+                    label: const Text('查看大考成绩单 / 再次挑战'),
+                  )
+                : FilledButton.icon(
+                    onPressed: onStartExam,
+                    icon: Icon(
+                      unlocked
+                          ? Icons.workspace_premium_rounded
+                          : Icons.lock_outline_rounded,
+                      size: 18,
+                    ),
+                    label: Text(
+                      unlocked
+                          ? '开始场景综合大考'
+                          : '还差 $remaining 节小节通关解锁',
+                    ),
+                  ),
+          ),
+        ],
       ),
     );
   }

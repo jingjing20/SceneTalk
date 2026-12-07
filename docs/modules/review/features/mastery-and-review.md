@@ -41,7 +41,7 @@ slice: I5
 - **用户数据隔离**：复习摘要、队列查询、出题与作答全部校验 `user_id` 归属；访问非当前用户知识点统一返回 `404`。
 - **KnowledgeItem 确定性派生规则（纯函数，按 `createdAt asc, id asc` 顺序归约）**：
   - 初始状态：若知识点已关联课程教材或已有曝光则为 `exposed`，否则 `unseen`。
-  - 遇到 `practice` 或 `review` 作答证据：
+  - 遇到 `practice`、`review` 或带有效 `knowledgeItemId` 的 `conversation` 作答证据（来自语音陪练/考试中准确主动使用的 `demonstratedKnowledgeItemIds`）：
     - `outcome = pass` 且 `assistanceLevel = none`：
       - 若 `sourceType = review` 且当前状态已是 `independent` 或 `retained` -> 升至 `retained`；
       - 否则 -> 升至 `independent`。

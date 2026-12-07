@@ -9,11 +9,13 @@ class ConversationRepository {
   final Dio _dio;
 
   Future<LatestConversationResponse> fetchLatestConversation(
-    String lessonId,
-  ) async {
+    String lessonId, {
+    String mode = 'practice',
+  }) async {
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         '/lessons/$lessonId/conversations/latest',
+        queryParameters: {'mode': mode},
       );
       return LatestConversationResponse.fromJson(
         response.data ?? const <String, dynamic>{},
@@ -27,10 +29,49 @@ class ConversationRepository {
     required String lessonId,
     required String idempotencyKey,
     bool forceNew = false,
+    String mode = 'practice',
   }) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '/lessons/$lessonId/conversations',
+        data: {
+          'idempotencyKey': idempotencyKey,
+          'forceNew': forceNew,
+          'mode': mode,
+        },
+        options: Options(receiveTimeout: const Duration(seconds: 30)),
+      );
+      return ConversationSessionData.fromJson(
+        response.data ?? const <String, dynamic>{},
+      );
+    } catch (error) {
+      throw parseApiError(error);
+    }
+  }
+
+  Future<LatestScenarioExamResponse> fetchLatestScenarioExam(
+    String scenarioId,
+  ) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/scenarios/$scenarioId/exam/latest',
+      );
+      return LatestScenarioExamResponse.fromJson(
+        response.data ?? const <String, dynamic>{},
+      );
+    } catch (error) {
+      throw parseApiError(error);
+    }
+  }
+
+  Future<ConversationSessionData> startScenarioExam({
+    required String scenarioId,
+    required String idempotencyKey,
+    bool forceNew = false,
+  }) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/scenarios/$scenarioId/exam',
         data: {
           'idempotencyKey': idempotencyKey,
           'forceNew': forceNew,
