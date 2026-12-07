@@ -62,11 +62,18 @@ export class ConversationCoachService {
   ): Promise<ConversationEvaluationOutput> {
     const userPrompt = buildConversationEvalUserPrompt(input);
     const validIds = new Set(input.knowledgeItems.map((k) => k.id));
+    const validLessonIds = new Set(
+      (input.scenarioTasks ?? []).map((task) => task.lessonId),
+    );
     return this.executeWithRepairRetry(
       'evaluation',
       CONVERSATION_EVAL_SYSTEM_PROMPT,
       userPrompt,
-      (raw) => parseAndValidateConversationEvaluation(raw, validIds),
+      (raw) =>
+        parseAndValidateConversationEvaluation(raw, validIds, {
+          mode: input.mode ?? 'practice',
+          validLessonIds,
+        }),
     );
   }
 

@@ -1,5 +1,7 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import {
+  ConversationSessionMode,
+  ConversationSessionStatus,
   KnowledgeMasteryState,
   KnowledgeUsageSlot,
   LessonExpressionRole,
@@ -81,6 +83,7 @@ function createInMemoryLearningPrisma(lessonsSeed: StoredLesson[]) {
   const knowledgeItems = new Map<string, StoredKnowledgeItem>();
   const links = new Map<string, StoredLessonKnowledgeLink>();
   const progressMap = new Map<string, StoredProgress>();
+  const passedExams = new Map<string, { completedAt: Date }>();
 
   const hydrateMaterial = (mat: StoredMaterial) => {
     const lesson = lessons.get(mat.lessonId)!;
@@ -119,7 +122,18 @@ function createInMemoryLearningPrisma(lessonsSeed: StoredLesson[]) {
     knowledgeItems,
     links,
     progressMap,
+    passedExams,
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(prisma),
+    conversationSession: {
+      findFirst: async ({
+        where,
+      }: {
+        where: { userId: string; lessonId: string; mode?: ConversationSessionMode; passed?: boolean };
+      }) => {
+        const passed = passedExams.get(`${where.userId}:${where.lessonId}`);
+        return passed ? { completedAt: passed.completedAt } : null;
+      },
+    },
     lesson: {
       findFirst: async ({
         where,
@@ -137,6 +151,7 @@ function createInMemoryLearningPrisma(lessonsSeed: StoredLesson[]) {
         const lessonProgress = Array.from(progressMap.values()).filter(
           (p) => p.lessonId === lesson.id && p.userId === where.path.userId,
         );
+        const passed = passedExams.get(`${where.path.userId}:${lesson.id}`);
         return {
           ...lesson,
           path: { id: lesson.pathId, scenarioId: lesson.scenarioId },
@@ -147,6 +162,16 @@ function createInMemoryLearningPrisma(lessonsSeed: StoredLesson[]) {
           },
           materials: lessonMaterials,
           progress: lessonProgress,
+          conversationSessions: passed
+            ? [
+                {
+                  mode: ConversationSessionMode.lesson_exam,
+                  status: ConversationSessionStatus.completed,
+                  passed: true,
+                  completedAt: passed.completedAt,
+                },
+              ]
+            : [],
         };
       },
       findMany: async ({ where }: { where: { pathId: string; archivedAt: null } }) => {
@@ -672,11 +697,11 @@ describe('Learning I2 Acceptance Criteria [auto]', () => {
       service.generateMaterial(userB, lesson1Id, { idempotencyKey: 'mat-key-0008' }),
     ).rejects.toThrow(NotFoundException);
     await expect(
-      service.updateProgress(userB, lesson1Id, { status: 'completed' }),
+      service.updateProgress(userB, lesson1Id, { status: 'in_progress' }),
     ).rejects.toThrow(NotFoundException);
   });
 
-  it('AC6: persists lesson completion and advances unseen KnowledgeItems to exposed only', async () => {
+  it('AC6: rejects manual completed status, persists reading progress, and derives completed from passed lesson_exam', async () => {
     const llmMock = jest.fn().mockResolvedValue({
       content: VALID_MATERIAL_JSON,
       model: 'stub',
@@ -695,21 +720,25 @@ describe('Learning I2 Acceptance Criteria [auto]', () => {
       masteryState: KnowledgeMasteryState.independent,
     });
 
+    await expect(
+      service.updateProgress(userA, lesson1Id, { status: 'completed' }),
+    ).rejects.toThrow(BadRequestException);
+
     const checkedIds = allItems.slice(0, 4).map((i) => i.id);
     const saved = await service.updateProgress(userA, lesson1Id, {
-      status: 'completed',
+      status: 'in_progress',
       lastSection: 'dialogue',
       checkedItemIds: checkedIds,
     });
 
-    expect(saved.status).toBe(LessonProgressStatus.completed);
+    expect(saved.status).toBe(LessonProgressStatus.in_progress);
     expect(saved.lastSection).toBe(LessonSection.dialogue);
     expect(saved.checkedItemIds).toHaveLength(4);
-    expect(saved.completedAt).toBeTruthy();
+    expect(saved.completedAt).toBeNull();
 
-    const refreshed = await service.getLessonMaterial(userA, lesson1Id);
-    expect(refreshed.progress.status).toBe(LessonProgressStatus.completed);
-    expect(refreshed.progress.checkedItemIds).toEqual(checkedIds);
+    const refreshedBeforeExam = await service.getLessonMaterial(userA, lesson1Id);
+    expect(refreshedBeforeExam.progress.status).toBe(LessonProgressStatus.in_progress);
+    expect(refreshedBeforeExam.progress.checkedItemIds).toEqual(checkedIds);
 
     expect(prisma.knowledgeItems.get(alreadyIndependent.id)?.masteryState).toBe(
       KnowledgeMasteryState.independent,
@@ -719,5 +748,17 @@ describe('Learning I2 Acceptance Criteria [auto]', () => {
         KnowledgeMasteryState.exposed,
       );
     }
+
+    // Once lesson_exam is passed, reading material derives completed status and updateProgress preserves it
+    const passedAt = new Date('2026-12-07T08:00:00.000Z');
+    prisma.passedExams.set(`${userA}:${lesson1Id}`, { completedAt: passedAt });
+    const refreshedAfterExam = await service.getLessonMaterial(userA, lesson1Id);
+    expect(refreshedAfterExam.progress.status).toBe(LessonProgressStatus.completed);
+    expect(refreshedAfterExam.progress.completedAt).toBe(passedAt.toISOString());
+
+    const updatedAfterExam = await service.updateProgress(userA, lesson1Id, {
+      lastSection: 'expressions',
+    });
+    expect(updatedAfterExam.status).toBe(LessonProgressStatus.completed);
   });
 });

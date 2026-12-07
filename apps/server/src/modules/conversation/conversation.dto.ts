@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 export const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 export const DEFAULT_MAX_TURNS = 8;
+export const EXAM_MAX_HINTS = 1;
+export const SCENARIO_EXAM_MIN_TURNS = 8;
+export const SCENARIO_EXAM_MAX_TURNS = 12;
 
 const ALLOWED_AUDIO_MIME_PREFIXES = [
   'audio/mp4',
@@ -21,7 +24,15 @@ const ALLOWED_AUDIO_MIME_PREFIXES = [
 
 const ALLOWED_AUDIO_EXTENSIONS = ['.m4a', '.mp4', '.wav', '.mp3', '.webm', '.aac'];
 
+export const lessonConversationModeSchema = z.enum(['practice', 'lesson_exam']);
+
 export const createConversationSchema = z.object({
+  idempotencyKey: z.string().uuid('idempotencyKey must be a valid UUID'),
+  forceNew: z.boolean().optional().default(false),
+  mode: lessonConversationModeSchema.optional().default('practice'),
+});
+
+export const createScenarioExamSchema = z.object({
   idempotencyKey: z.string().uuid('idempotencyKey must be a valid UUID'),
   forceNew: z.boolean().optional().default(false),
 });

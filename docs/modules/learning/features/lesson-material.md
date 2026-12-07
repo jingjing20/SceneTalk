@@ -21,7 +21,7 @@ slice: I2
 
 ## 2. 用户流程与交互边界
 
-1. **路径页进度展示**：在场景详情页的课程卡片上展示每节课的进度标签（`未开始`、`学习中`、`已完成`），点击任意课程直接进入课程学习页（`/lessons/:lessonId`）。
+1. **路径页进度展示**：在场景详情页的课程卡片上展示每节课的确定性状态标签（`未开始`、`学习中`、`已通关`，其中 `已通关` 仅由小节通关考通过派生），点击任意课程直接进入课程学习页（`/lessons/:lessonId`）。
 2. **首次进入与按需生成（`pending` / 预置直出 `succeeded`）**：
    - 进入课程学习页后先请求 `GET /api/v1/lessons/:lessonId/material`；
    - 若该课属于预置精品场景包（已在创建场景时同步落库 `status = succeeded` 教材），则直接秒开展示教材，不触发额外模型调用；
@@ -32,7 +32,7 @@ slice: I2
    - **顶部目标与工具栏**：展示课程标题、沟通目标摘要、本课学习进度条（已理解表达数 / 总数），以及全局语速切换开关（`常速 1.0x` / `慢速 0.75x`）。
    - **核心表达区**：按微情境分组展示 10–14 条表达卡片，每张卡片标注 `我说`（`speaking`）或 `对方问`（`listening`）徽章、英文原句、中文释义、使用提示与 1 句真实场景例句；支持点击播放表达或例句音频，并勾选“已理解”打卡（实时同步 `PATCH /progress`）。
    - **情景对话区**：展示微场景设定与 10–14 轮对话气泡（区分学习者与对方角色），支持一键隐藏/显示中文翻译、点击单句朗读以及“连续播放整段对话”。
-   - **课程操作**：底部提供“完成本课学习”主按钮（完成后可一键进入路径下一课或返回路径页）；右上角菜单提供“重新生成教材”入口。
+   - **课程操作**：底部不设手动“完成本课学习”按钮，精简为「语音陪练」（练习模式）与「小节通关考」（正式通关验收，通过即完成本课；已通关课程同步提供「继续下一课」快捷入口）；右上角菜单提供“重新生成教材”入口。
 5. **重启恢复**：退出或重启 APP 后，路径页保留各课进度标签，重新打开课程直接恢复已勾选表达与上次停留区块（核心表达 / 情景对话）。
 
 ## 3. 业务规则与不变量
@@ -45,9 +45,9 @@ slice: I2
 - **KnowledgeItem 跨场景唯一不变量**：
   - 规范化规则：`normalizedText = english.trim().toLowerCase().replace(/\s+/g, ' ')`，与 `usageSlot` 共同构成用户维度唯一键 `(user_id, normalized_text, usage_slot)`；
   - 教材生成成功写入事务 B 时，对每条核心表达执行 `upsert` 到 `knowledge_items`，并通过 `lesson_knowledge_items` 绑定当前课程与教材版本，绝不按场景重复建项。
-- **课程完成与掌握状态隔离不变量**：
-  - 用户勾选表达或点击“完成本课学习”仅更新 `lesson_progress`；
-  - 当课程进入 `in_progress` 或 `completed` 时，仅将本课关联且当前状态仍为 `unseen` 的 `knowledge_items.mastery_state` 推进至 `exposed`，绝不覆盖已是 `assisted / independent / retained` 的更高状态，也绝不因读完教材而标为 `independent`。
+- **课程完成由考试驱动不变量**：
+  - 用户勾选表达、切换区块仅通过 `PATCH /progress` 保存教材阅读进度（`lastSection`、`checkedItemIds`）并将 `not_started` 推进至 `in_progress`；`PATCH /progress` 拒绝客户端手动提交 `status = completed`（返回 `400 VALIDATION_ERROR`）；
+  - 课程状态是否为 `completed`（UI 展示为「已通关」）严格由该课是否存在 `passed = true` 的 `lesson_exam` 确定性派生；教材浏览或勾选仅将 `unseen` 的 `knowledge_items.mastery_state` 推进至 `exposed`，绝不覆写更高掌握状态。
 - **重新生成不破坏历史资产**：重新生成教材创建新 `version` 的 `lesson_materials`；旧版本关联的 `knowledge_items` 不被物理删除，已有的 `lesson_progress` 不会被清空为错误状态（仅清理已失效的 `checkedItemIds`）。
 
 ## 4. 状态流转与异常处理
@@ -87,7 +87,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | `GET /api/v1/lessons/:lessonId/material` | 查询课程信息、最新教材状态/内容、学习进度与下一课入口 | 响应 `200`：`{ lesson: { id, scenarioId, title, summary, communicationTask }, material: { id, version, status, content, failureCode, failureMessage } \| null, progress: { status, lastSection, checkedItemIds, completedAt }, nextLessonId }` |
 | `POST /api/v1/lessons/:lessonId/material/generate` | 按需触发教材生成或主动重新生成 | 请求：`{ idempotencyKey, forceRegenerate? }`；若已有 `succeeded` 且 `forceRegenerate != true` 返回 `200` 既有状态；否则返回 `202`：`{ materialId, version, status: "pending" }` |
-| `PATCH /api/v1/lessons/:lessonId/progress` | 更新课程学习进度（停留区块、已勾选表达、完成状态） | 请求：`{ status?: "not_started" \| "in_progress" \| "completed", lastSection?: "overview" \| "expressions" \| "dialogue", checkedItemIds?: string[] }`；响应 `200` 更新后的 `progress` |
+| `PATCH /api/v1/lessons/:lessonId/progress` | 更新课程教材阅读进度（停留区块、已勾选表达；不允许手动标记 `completed`） | 请求：`{ status?: "not_started" \| "in_progress", lastSection?: "overview" \| "expressions" \| "dialogue", checkedItemIds?: string[] }`；响应 `200` 更新后的 `progress`（若已通过小节考则 `status` 保持 `"completed"`） |
 | `GET /api/v1/scenarios/:scenarioId`（向后兼容增量字段） | 既有场景详情接口为每条 `lesson` 增加只读进度摘要 | 每节 `lesson` 新增 `progressStatus`（默认 `"not_started"`）与 `hasMaterial`（`boolean`） |
 
 ### 数据模型与迁移（PostgreSQL，`snake_case`）
@@ -173,7 +173,7 @@ stateDiagram-v2
 - `[auto]` Given 同一课程已存在 `pending` 教材任务，When 携带新 `idempotencyKey` 并发发起生成，Then 返回 `409 GENERATION_IN_PROGRESS`；当课程已有 `succeeded` 教材且 `forceRegenerate` 未开启时再次请求生成，Then 直接返回既有教材且模型调用计数不增加。
 - `[auto]` Given 替身模型连续两次输出不满足红线（如表达少于 10 条或缺少 `listening` 角色），When 任务结束，Then 教材置为 `failed (AI_INVALID_OUTPUT)`、不写入任何脏 `knowledge_items`，随后携新 `idempotencyKey` 重试可成功恢复。
 - `[auto]` Given 用户 A 拥有课程 L，When 用户 B 调用 `GET material / POST generate / PATCH progress`，Then 全部返回 `404`。
-- `[auto]` Given 用户更新课程进度为 `completed` 并勾选 4 条表达，When 重新查询课程教材与场景详情，Then 课程进度保持 `completed` 且勾选列表完整保留，同时关联 `knowledge_items.mastery_state` 推进至 `exposed`（绝不为 `independent`）。
+- `[auto]` Given 用户更新课程阅读进度为 `in_progress` 并勾选 4 条表达，When 重新查询课程教材与场景详情，Then 勾选列表完整保留且关联 `knowledge_items.mastery_state` 推进至 `exposed`（绝不为 `independent`）；若客户端尝试手动传 `status = completed` 则返回 `400 VALIDATION_ERROR`，课程仅在通过小节通关考后返回 `completed`。
 - `[eval]` Given 运行 `pnpm eval:lesson-material` 执行 `evals/lesson-material/cases.yaml` 全部 4 个样例，When 真实模型完成生成，Then 100% 满足 Zod Schema 与确定性红线断言，且经维护者审阅确认表达实用性、口语自然度与微场景对话连贯性达标。
 - `[manual]` Given 在 iOS 模拟器中打开任意课程，When 触发教材生成并点击表达与对话的 TTS 朗读（切换 `1.0x / 0.75x`）、勾选部分表达后杀掉 APP 重启，Then 音频可清晰播放，重启后路径页与课程页能准确恢复学习进度并可顺利完成本课。
 

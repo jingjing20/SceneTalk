@@ -35,6 +35,7 @@ class ScenarioSummary {
     required this.latestPathStatus,
     required this.lessonCount,
     required this.completedLessonCount,
+    required this.scenarioExamPassed,
     required this.nextLessonTitle,
     required this.updatedAt,
   });
@@ -44,6 +45,7 @@ class ScenarioSummary {
   final String? latestPathStatus;
   final int lessonCount;
   final int completedLessonCount;
+  final bool scenarioExamPassed;
   final String? nextLessonTitle;
   final DateTime updatedAt;
 
@@ -58,6 +60,9 @@ class ScenarioSummary {
       lessonCount > 0 &&
       completedLessonCount >= lessonCount;
 
+  bool get isReadyForCapstoneExam => isAllCompleted && !scenarioExamPassed;
+  bool get isScenarioCleared => isAllCompleted && scenarioExamPassed;
+
   factory ScenarioSummary.fromJson(Map<String, dynamic> json) {
     return ScenarioSummary(
       id: json['id']?.toString() ?? '',
@@ -66,6 +71,7 @@ class ScenarioSummary {
       lessonCount: (json['lessonCount'] as num?)?.toInt() ?? 0,
       completedLessonCount:
           (json['completedLessonCount'] as num?)?.toInt() ?? 0,
+      scenarioExamPassed: json['scenarioExamPassed'] == true,
       nextLessonTitle: json['nextLessonTitle']?.toString(),
       updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
           DateTime.now(),
@@ -122,6 +128,7 @@ class LessonItem {
     required this.sortOrder,
     required this.previewExpressions,
     required this.progressStatus,
+    required this.lessonExamPassed,
     required this.hasMaterial,
     required this.taskMastery,
     required this.communicationTask,
@@ -134,6 +141,7 @@ class LessonItem {
   final int sortOrder;
   final List<String> previewExpressions;
   final String progressStatus;
+  final bool lessonExamPassed;
   final bool hasMaterial;
   final String taskMastery;
   final CommunicationTaskItem? communicationTask;
@@ -141,6 +149,7 @@ class LessonItem {
   factory LessonItem.fromJson(Map<String, dynamic> json) {
     final rawExpressions = json['previewExpressions'] as List<dynamic>? ?? [];
     final rawTask = json['communicationTask'] as Map<String, dynamic>?;
+    final progressStatus = json['progressStatus']?.toString() ?? 'not_started';
     return LessonItem(
       id: json['id']?.toString() ?? '',
       moduleId: json['moduleId']?.toString(),
@@ -148,7 +157,9 @@ class LessonItem {
       summary: json['summary']?.toString() ?? '',
       sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 1,
       previewExpressions: rawExpressions.map((e) => e.toString()).toList(),
-      progressStatus: json['progressStatus']?.toString() ?? 'not_started',
+      progressStatus: progressStatus,
+      lessonExamPassed:
+          json['lessonExamPassed'] == true || progressStatus == 'completed',
       hasMaterial: json['hasMaterial'] == true,
       taskMastery: json['taskMastery']?.toString() ?? 'not_practiced',
       communicationTask:
@@ -168,6 +179,7 @@ class LessonItem {
       sortOrder: sortOrder ?? this.sortOrder,
       previewExpressions: previewExpressions,
       progressStatus: progressStatus,
+      lessonExamPassed: lessonExamPassed,
       hasMaterial: hasMaterial,
       taskMastery: taskMastery,
       communicationTask: communicationTask,
@@ -183,6 +195,11 @@ class LearningPathDetail {
     required this.assumptions,
     required this.failureCode,
     required this.failureMessage,
+    required this.passedLessonCount,
+    required this.totalLessonCount,
+    required this.scenarioExamUnlocked,
+    required this.scenarioExamPassed,
+    required this.scenarioExamBestAssistance,
     required this.modules,
     required this.lessons,
   });
@@ -193,6 +210,11 @@ class LearningPathDetail {
   final List<String> assumptions;
   final String? failureCode;
   final String? failureMessage;
+  final int passedLessonCount;
+  final int totalLessonCount;
+  final bool scenarioExamUnlocked;
+  final bool scenarioExamPassed;
+  final String? scenarioExamBestAssistance;
   final List<LearningModuleItem> modules;
   final List<LessonItem> lessons;
 
@@ -204,6 +226,14 @@ class LearningPathDetail {
     final rawAssumptions = json['assumptions'] as List<dynamic>? ?? [];
     final rawModules = json['modules'] as List<dynamic>? ?? [];
     final rawLessons = json['lessons'] as List<dynamic>? ?? [];
+    final lessons = rawLessons
+        .whereType<Map<String, dynamic>>()
+        .map(LessonItem.fromJson)
+        .toList();
+    final total =
+        (json['totalLessonCount'] as num?)?.toInt() ?? lessons.length;
+    final passed = (json['passedLessonCount'] as num?)?.toInt() ??
+        lessons.where((l) => l.lessonExamPassed).length;
     return LearningPathDetail(
       id: json['id']?.toString() ?? '',
       version: (json['version'] as num?)?.toInt() ?? 1,
@@ -211,14 +241,17 @@ class LearningPathDetail {
       assumptions: rawAssumptions.map((e) => e.toString()).toList(),
       failureCode: json['failureCode']?.toString(),
       failureMessage: json['failureMessage']?.toString(),
+      passedLessonCount: passed,
+      totalLessonCount: total,
+      scenarioExamUnlocked: json['scenarioExamUnlocked'] == true,
+      scenarioExamPassed: json['scenarioExamPassed'] == true,
+      scenarioExamBestAssistance:
+          json['scenarioExamBestAssistance']?.toString(),
       modules: rawModules
           .whereType<Map<String, dynamic>>()
           .map(LearningModuleItem.fromJson)
           .toList(),
-      lessons: rawLessons
-          .whereType<Map<String, dynamic>>()
-          .map(LessonItem.fromJson)
-          .toList(),
+      lessons: lessons,
     );
   }
 }

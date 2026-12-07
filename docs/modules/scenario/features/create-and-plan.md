@@ -72,9 +72,9 @@ stateDiagram-v2
 | 方法与路径 | 说明 | 核心请求 / 响应 |
 | --- | --- | --- |
 | `GET /api/v1/scenarios/presets` | 获取高频预设场景列表（首版内置 3 套完整精品包：餐厅点餐、酒店入住、景点与交通购票） | 响应：`[{ presetCode, title, defaultInput, category, hasPrebuiltBundle, prebuiltLessonCount }]` |
-| `GET /api/v1/scenarios` | 获取当前用户场景列表 | 响应：`[{ id, title, latestPathStatus, lessonCount, completedLessonCount, nextLessonTitle, updatedAt }]` |
+| `GET /api/v1/scenarios` | 获取当前用户场景列表（含小节通关数与场景综合大考通关状态） | 响应：`[{ id, title, latestPathStatus, lessonCount, completedLessonCount, scenarioExamPassed, nextLessonTitle, updatedAt }]` |
 | `POST /api/v1/scenarios` | 创建场景（未改写的预置场景同步实例化返回 `201`；自定义或改写后的场景异步触发路径生成返回 `202`） | 请求：`{ rawInput, presetCode?, idempotencyKey }`；响应 `201/202`：`{ scenarioId, pathId, status: "succeeded" \| "pending" }` |
-| `GET /api/v1/scenarios/:scenarioId` | 查询场景详情与最新路径树（用于轮询恢复与页面渲染） | 响应：`{ id, title, rawInput, currentPath: { id, version, status, assumptions, failureMessage?, modules, lessons } }` |
+| `GET /api/v1/scenarios/:scenarioId` | 查询场景详情与最新路径树（含各课通关状态及场景综合大考解锁/通关状态） | 响应：`{ id, title, rawInput, currentPath: { id, version, status, assumptions, failureMessage?, passedLessonCount, totalLessonCount, scenarioExamUnlocked, scenarioExamPassed, scenarioExamBestAssistance, modules, lessons } }` |
 | `POST /api/v1/scenarios/:scenarioId/paths/regenerate` | 失败重试或带补充要求重生成路径 | 请求：`{ userFeedback?, idempotencyKey }`；响应 `202`：`{ pathId, version, status: "pending" }` |
 | `PATCH /api/v1/scenarios/:scenarioId/paths/:pathId` | 用户微调已生成路径（重排、改标题、删除课程） | 请求：`{ lessons: [{ id, title, sortOrder, archived? }] }`；响应 `200` 更新后的路径 |
 | `DELETE /api/v1/scenarios/:scenarioId` | 软删除（归档）当前用户的场景（保留个人知识点与作答证据） | 响应 `204 No Content`；不存在或非当前用户资源返回 `404` |

@@ -418,14 +418,20 @@ class _ScenarioCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isReady = scenario.latestPathStatus == 'succeeded';
-    final isAllDone = scenario.isAllCompleted;
-    final progressColor =
-        isAllDone ? AppColors.successInk : AppColors.brandPrimary;
+    final isCleared = scenario.isScenarioCleared;
+    final isReadyForExam = scenario.isReadyForCapstoneExam;
+    final progressColor = isCleared
+        ? AppColors.successInk
+        : isReadyForExam
+            ? AppColors.warningInk
+            : AppColors.brandPrimary;
 
     final String subtitleText;
     if (isReady && scenario.lessonCount > 0) {
-      if (isAllDone) {
-        subtitleText = '全部课程已学完，可随时复习或再练陪练';
+      if (isCleared) {
+        subtitleText = '全部小节与场景综合大考均已通关';
+      } else if (isReadyForExam) {
+        subtitleText = '全部小节已通关，点击参加场景综合大考';
       } else if (scenario.nextLessonTitle != null &&
           scenario.nextLessonTitle!.isNotEmpty) {
         subtitleText = '下一课：${scenario.nextLessonTitle}';
@@ -466,7 +472,8 @@ class _ScenarioCard extends StatelessWidget {
                   const SizedBox(width: 10),
                   _StatusBadge(
                     status: scenario.latestPathStatus,
-                    isAllCompleted: isAllDone,
+                    isScenarioCleared: isCleared,
+                    isReadyForCapstoneExam: isReadyForExam,
                   ),
                   const SizedBox(width: 2),
                   PopupMenuButton<String>(
@@ -517,15 +524,17 @@ class _ScenarioCard extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      isAllDone
-                          ? Icons.check_circle_rounded
-                          : Icons.menu_book_rounded,
+                      isCleared
+                          ? Icons.workspace_premium_rounded
+                          : isReadyForExam
+                              ? Icons.flag_rounded
+                              : Icons.menu_book_rounded,
                       size: 14,
                       color: progressColor,
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      '已学 ${scenario.completedLessonCount} / ${scenario.lessonCount} 课',
+                      '已通关 ${scenario.completedLessonCount} / ${scenario.lessonCount} 课',
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -605,22 +614,30 @@ class _ScenarioCard extends StatelessWidget {
 class _StatusBadge extends StatelessWidget {
   const _StatusBadge({
     required this.status,
-    this.isAllCompleted = false,
+    this.isScenarioCleared = false,
+    this.isReadyForCapstoneExam = false,
   });
 
   final String? status;
-  final bool isAllCompleted;
+  final bool isScenarioCleared;
+  final bool isReadyForCapstoneExam;
 
   @override
   Widget build(BuildContext context) {
-    final (label, bg, fg) = isAllCompleted
-        ? ('已完成', AppColors.successBg, AppColors.successInk)
-        : switch (status) {
-            'succeeded' => ('学习中', AppColors.brandPrimarySoft, AppColors.brandPrimary),
-            'pending' => ('生成中', AppColors.warningBg, AppColors.warningInk),
-            'failed' => ('生成失败', AppColors.dangerBg, AppColors.dangerInk),
-            _ => ('待规划', AppColors.surfaceMuted, AppColors.inkSecondary),
-          };
+    final (label, bg, fg) = isScenarioCleared
+        ? ('已通关', AppColors.successBg, AppColors.successInk)
+        : isReadyForCapstoneExam
+            ? ('待大考', AppColors.warningBg, AppColors.warningInk)
+            : switch (status) {
+                'succeeded' => (
+                    '学习中',
+                    AppColors.brandPrimarySoft,
+                    AppColors.brandPrimary,
+                  ),
+                'pending' => ('生成中', AppColors.warningBg, AppColors.warningInk),
+                'failed' => ('生成失败', AppColors.dangerBg, AppColors.dangerInk),
+                _ => ('待规划', AppColors.surfaceMuted, AppColors.inkSecondary),
+              };
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

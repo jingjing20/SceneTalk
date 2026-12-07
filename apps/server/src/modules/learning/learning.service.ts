@@ -6,6 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  ConversationSessionMode,
+  ConversationSessionStatus,
   KnowledgeMasteryState,
   LessonMaterialStatus,
   LessonProgressStatus,
@@ -100,6 +102,24 @@ export class LearningService {
           where: { userId },
           take: 1,
         },
+        conversationSessions: {
+          where: {
+            userId,
+            mode: {
+              in: [
+                ConversationSessionMode.practice,
+                ConversationSessionMode.lesson_exam,
+              ],
+            },
+          },
+          select: {
+            mode: true,
+            status: true,
+            passed: true,
+            completedAt: true,
+          },
+          orderBy: { completedAt: 'desc' },
+        },
       },
     });
 
@@ -127,6 +147,24 @@ export class LearningService {
 
     const latestMaterial = lesson.materials[0] ?? null;
     const progressRecord = lesson.progress[0] ?? null;
+    const sessions = lesson.conversationSessions ?? [];
+    const passedExam = sessions.find(
+      (s) =>
+        s.mode === ConversationSessionMode.lesson_exam &&
+        s.status === ConversationSessionStatus.completed &&
+        s.passed === true,
+    );
+    const hasActivity =
+      sessions.length > 0 ||
+      (progressRecord !== null &&
+        progressRecord.status !== LessonProgressStatus.not_started);
+
+    const derivedProgress = this.mapProgress(
+      progressRecord,
+      Boolean(passedExam),
+      passedExam?.completedAt ?? null,
+      hasActivity,
+    );
 
     return {
       lesson: {
@@ -156,7 +194,7 @@ export class LearningService {
             failureMessage: latestMaterial.failureMessage,
           }
         : null,
-      progress: this.mapProgress(progressRecord),
+      progress: derivedProgress,
       nextLessonId,
     };
   }
@@ -314,16 +352,36 @@ export class LearningService {
       });
     }
 
-    const existing = await this.prisma.lessonProgress.findUnique({
-      where: {
-        userId_lessonId: { userId, lessonId },
-      },
-    });
+    const [existing, passedExam] = await Promise.all([
+      this.prisma.lessonProgress.findUnique({
+        where: {
+          userId_lessonId: { userId, lessonId },
+        },
+      }),
+      this.prisma.conversationSession.findFirst({
+        where: {
+          userId,
+          lessonId,
+          mode: ConversationSessionMode.lesson_exam,
+          status: ConversationSessionStatus.completed,
+          passed: true,
+        },
+        select: { completedAt: true },
+        orderBy: { completedAt: 'desc' },
+      }),
+    ]);
 
-    const nextStatus =
-      (parsed.data.status as LessonProgressStatus | undefined) ??
-      existing?.status ??
-      LessonProgressStatus.in_progress;
+    const examPassed = Boolean(passedExam);
+    const requestedStatus = parsed.data.status as LessonProgressStatus | undefined;
+    const nextStatus = examPassed
+      ? LessonProgressStatus.completed
+      : (requestedStatus ??
+        (existing?.status === LessonProgressStatus.not_started
+          ? LessonProgressStatus.in_progress
+          : existing?.status === LessonProgressStatus.completed
+            ? LessonProgressStatus.in_progress
+            : existing?.status) ??
+        LessonProgressStatus.in_progress);
     const nextSection =
       (parsed.data.lastSection as LessonSection | undefined) ??
       existing?.lastSection ??
@@ -333,12 +391,9 @@ export class LearningService {
         ? Array.from(new Set(parsed.data.checkedItemIds))
         : this.extractCheckedIds(existing?.checkedItemIdsJson);
 
-    const completedAt =
-      nextStatus === LessonProgressStatus.completed
-        ? (existing?.completedAt ?? new Date())
-        : nextStatus === LessonProgressStatus.not_started
-          ? null
-          : (existing?.completedAt ?? null);
+    const completedAt = examPassed
+      ? (passedExam?.completedAt ?? existing?.completedAt ?? new Date())
+      : null;
 
     const saved = await this.prisma.$transaction(async (tx) => {
       const progress = await tx.lessonProgress.upsert({
@@ -387,7 +442,12 @@ export class LearningService {
       return progress;
     });
 
-    return this.mapProgress(saved);
+    return this.mapProgress(
+      saved,
+      examPassed,
+      passedExam?.completedAt ?? null,
+      nextStatus !== LessonProgressStatus.not_started,
+    );
   }
 
   private async enqueueMaterialJob(materialId: string): Promise<void> {
@@ -430,21 +490,33 @@ export class LearningService {
       checkedItemIdsJson: unknown;
       completedAt: Date | null;
     } | null,
+    examPassed: boolean,
+    examCompletedAt: Date | null,
+    hasActivity: boolean,
   ): LessonProgressDto {
+    const derivedStatus = examPassed
+      ? LessonProgressStatus.completed
+      : hasActivity
+        ? LessonProgressStatus.in_progress
+        : LessonProgressStatus.not_started;
+    const derivedCompletedAt = examPassed
+      ? (examCompletedAt ?? record?.completedAt ?? null)
+      : null;
+
     if (!record) {
       return {
-        status: LessonProgressStatus.not_started,
+        status: derivedStatus,
         lastSection: LessonSection.expressions,
         checkedItemIds: [],
-        completedAt: null,
+        completedAt: derivedCompletedAt ? derivedCompletedAt.toISOString() : null,
       };
     }
 
     return {
-      status: record.status,
+      status: derivedStatus,
       lastSection: record.lastSection,
       checkedItemIds: this.extractCheckedIds(record.checkedItemIdsJson),
-      completedAt: record.completedAt ? record.completedAt.toISOString() : null,
+      completedAt: derivedCompletedAt ? derivedCompletedAt.toISOString() : null,
     };
   }
 

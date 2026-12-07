@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export type ConversationMode = 'practice' | 'lesson_exam' | 'scenario_exam';
+
 const ENGLISH_REGEX = /[A-Za-z]/;
 const FAKE_PRONUNCIATION_SCORE_REGEX =
   /(发音评分|发音得分|发音分数|pronunciation\s*score|\b\d{1,3}\s*\/\s*100\b.*发音|发音.*\b\d{1,3}\s*分)/i;
@@ -69,12 +71,21 @@ const conversationCorrectionSchema = z.object({
   knowledgeItemId: z.string().nullable().optional().default(null),
 });
 
+export const conversationChecklistItemSchema = z.object({
+  label: z.string().trim().min(2).max(80),
+  lessonId: z.string().nullable().optional().default(null),
+  passed: z.boolean(),
+  evidenceZh: z.string().trim().min(6).max(180),
+});
+
 export const conversationEvaluationSchema = z
   .object({
     outcome: z.enum(['pass', 'partial', 'fail']),
-    overallFeedback: z.string().trim().min(10).max(260),
+    overallFeedback: z.string().trim().min(10).max(320),
     strengths: z.array(z.string().trim().min(4).max(140)).min(1).max(3),
-    corrections: z.array(conversationCorrectionSchema).max(6),
+    checklist: z.array(conversationChecklistItemSchema).max(10).optional().default([]),
+    demonstratedKnowledgeItemIds: z.array(z.string()).max(20).optional().default([]),
+    corrections: z.array(conversationCorrectionSchema).max(8),
   })
   .superRefine((data, ctx) => {
     if (
@@ -88,9 +99,22 @@ export const conversationEvaluationSchema = z
       });
     }
 
+    if (
+      data.outcome === 'pass' &&
+      data.checklist.length > 0 &&
+      data.checklist.some((item) => !item.passed)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'pass outcome cannot contain failed checklist items',
+        path: ['checklist'],
+      });
+    }
+
     const combinedText = [
       data.overallFeedback,
       ...data.strengths,
+      ...data.checklist.map((item) => item.evidenceZh),
       ...data.corrections.map((c) => c.reasonZh),
     ].join(' ');
     if (FAKE_PRONUNCIATION_SCORE_REGEX.test(combinedText)) {
@@ -105,6 +129,7 @@ export const conversationEvaluationSchema = z
 export type NextTurnAssist = z.infer<typeof nextTurnAssistSchema>;
 export type ConversationOpeningOutput = z.infer<typeof conversationOpeningSchema>;
 export type ConversationReplyOutput = z.infer<typeof conversationReplySchema>;
+export type ConversationChecklistItem = z.infer<typeof conversationChecklistItemSchema>;
 export type ConversationEvaluationOutput = z.infer<typeof conversationEvaluationSchema>;
 
 export interface SchemaValidationResult<T> {
@@ -173,9 +198,15 @@ export function parseAndValidateConversationReply(
   return { ok: true, data: parsed.data };
 }
 
+export interface EvaluationValidationOptions {
+  mode?: ConversationMode;
+  validLessonIds?: Set<string>;
+}
+
 export function parseAndValidateConversationEvaluation(
   rawContent: string,
   validKnowledgeItemIds: Set<string>,
+  options: EvaluationValidationOptions = {},
 ): SchemaValidationResult<ConversationEvaluationOutput> {
   const parsedJson = parseJsonObject(rawContent);
   if (!parsedJson.ok) {
@@ -192,15 +223,71 @@ export function parseAndValidateConversationEvaluation(
     };
   }
 
+  const mode = options.mode ?? 'practice';
+  const validLessonIds = options.validLessonIds ?? new Set<string>();
+
+  if (
+    (mode === 'lesson_exam' || mode === 'scenario_exam') &&
+    parsed.data.checklist.length === 0
+  ) {
+    return {
+      ok: false,
+      errorSummary: 'checklist: exam evaluation must include at least 1 checklist item',
+    };
+  }
+
+  const sanitizedChecklist = parsed.data.checklist.map((item) => ({
+    ...item,
+    lessonId:
+      item.lessonId && validLessonIds.has(item.lessonId)
+        ? item.lessonId
+        : null,
+  }));
+
+  if (mode === 'scenario_exam' && validLessonIds.size > 0) {
+    const coveredLessonIds = new Set(
+      sanitizedChecklist
+        .map((item) => item.lessonId)
+        .filter((id): id is string => id !== null),
+    );
+    const missingCount = Array.from(validLessonIds).filter(
+      (id) => !coveredLessonIds.has(id),
+    ).length;
+    if (missingCount > 0) {
+      return {
+        ok: false,
+        errorSummary: `checklist: scenario_exam must evaluate every active lessonId (missing ${missingCount})`,
+      };
+    }
+  }
+
+  const sanitizedCorrections = parsed.data.corrections.map((c) => ({
+    ...c,
+    knowledgeItemId:
+      c.knowledgeItemId && validKnowledgeItemIds.has(c.knowledgeItemId)
+        ? c.knowledgeItemId
+        : null,
+  }));
+
+  const errorKnowledgeIds = new Set(
+    sanitizedCorrections
+      .map((c) => c.knowledgeItemId)
+      .filter((id): id is string => id !== null),
+  );
+
+  const sanitizedDemonstrated = Array.from(
+    new Set(
+      parsed.data.demonstratedKnowledgeItemIds.filter(
+        (id) => validKnowledgeItemIds.has(id) && !errorKnowledgeIds.has(id),
+      ),
+    ),
+  );
+
   const sanitized: ConversationEvaluationOutput = {
     ...parsed.data,
-    corrections: parsed.data.corrections.map((c) => ({
-      ...c,
-      knowledgeItemId:
-        c.knowledgeItemId && validKnowledgeItemIds.has(c.knowledgeItemId)
-          ? c.knowledgeItemId
-          : null,
-    })),
+    checklist: sanitizedChecklist,
+    demonstratedKnowledgeItemIds: sanitizedDemonstrated,
+    corrections: sanitizedCorrections,
   };
 
   return { ok: true, data: sanitized };

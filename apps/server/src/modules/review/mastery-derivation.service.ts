@@ -46,7 +46,11 @@ export class MasteryDerivationService {
           userId,
           knowledgeItemId,
           sourceType: {
-            in: [EvidenceSourceType.practice, EvidenceSourceType.review],
+            in: [
+              EvidenceSourceType.practice,
+              EvidenceSourceType.review,
+              EvidenceSourceType.conversation,
+            ],
           },
         },
         select: {
@@ -127,7 +131,11 @@ export class MasteryDerivationService {
               some: {
                 userId,
                 sourceType: {
-                  in: [EvidenceSourceType.practice, EvidenceSourceType.review],
+                  in: [
+                    EvidenceSourceType.practice,
+                    EvidenceSourceType.review,
+                    EvidenceSourceType.conversation,
+                  ],
                 },
               },
             },

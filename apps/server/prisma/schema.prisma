@@ -87,6 +87,12 @@ enum ErrorCategory {
   tone
 }
 
+enum ConversationSessionMode {
+  practice
+  lesson_exam
+  scenario_exam
+}
+
 enum ConversationSessionStatus {
   active
   completed
@@ -144,8 +150,9 @@ model Scenario {
   archivedAt DateTime?      @map("archived_at") @db.Timestamptz(6)
   createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   paths      LearningPath[]
+  conversationSessions ConversationSession[]
 
   @@index([userId, updatedAt])
   @@index([userId, archivedAt, updatedAt])
@@ -169,6 +176,7 @@ model LearningPath {
   user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   modules         LearningModule[]
   lessons         Lesson[]
+  conversationSessions ConversationSession[]
 
   @@unique([userId, scenarioId, idempotencyKey])
   @@index([userId, idempotencyKey])
@@ -379,14 +387,20 @@ model EvidenceRecord {
 model ConversationSession {
   id                     String                    @id @default(uuid()) @db.Uuid
   userId                 String                    @map("user_id") @db.Uuid
-  lessonId               String                    @map("lesson_id") @db.Uuid
-  communicationTaskId    String                    @map("communication_task_id") @db.Uuid
+  mode                   ConversationSessionMode   @default(practice)
+  scenarioId             String?                   @map("scenario_id") @db.Uuid
+  learningPathId         String?                   @map("learning_path_id") @db.Uuid
+  lessonId               String?                   @map("lesson_id") @db.Uuid
+  communicationTaskId    String?                   @map("communication_task_id") @db.Uuid
   idempotencyKey         String                    @map("idempotency_key")
   status                 ConversationSessionStatus @default(active)
   partnerRole            String                    @map("partner_role")
   sceneContextZh         String                    @map("scene_context_zh")
   maxTurns               Int                       @default(8) @map("max_turns")
   turnCount              Int                       @default(0) @map("turn_count")
+  hintCount              Int                       @default(0) @map("hint_count")
+  maxHints               Int?                      @map("max_hints")
+  passed                 Boolean?
   highestAssistanceLevel AssistanceLevel           @default(none) @map("highest_assistance_level")
   summaryFeedbackJson    Json?                     @map("summary_feedback_json")
   evidenceId             String?                   @map("evidence_id") @db.Uuid
@@ -395,13 +409,18 @@ model ConversationSession {
   createdAt              DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
   user                   User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  lesson                 Lesson                    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  communicationTask      CommunicationTask         @relation(fields: [communicationTaskId], references: [id], onDelete: Cascade)
+  scenario               Scenario?                 @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  learningPath           LearningPath?             @relation(fields: [learningPathId], references: [id], onDelete: Cascade)
+  lesson                 Lesson?                   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  communicationTask      CommunicationTask?        @relation(fields: [communicationTaskId], references: [id], onDelete: Cascade)
   turns                  ConversationTurn[]
   evidenceRecords        EvidenceRecord[]
 
   @@unique([userId, lessonId, idempotencyKey])
+  @@unique([userId, scenarioId, mode, idempotencyKey])
   @@index([userId, lessonId, createdAt])
+  @@index([userId, lessonId, mode, createdAt])
+  @@index([userId, scenarioId, mode, createdAt])
   @@map("conversation_sessions")
 }
 

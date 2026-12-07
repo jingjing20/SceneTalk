@@ -7,11 +7,13 @@ import {
 } from '@nestjs/common';
 import {
   AssistanceLevel,
+  ConversationSessionMode,
   ConversationSessionStatus,
   ConversationSpeaker,
   EvidenceOutcome,
   EvidenceSourceType,
-  KnowledgeMasteryState,
+  LearningPathStatus,
+  LessonProgressStatus,
 } from '@prisma/client';
 import {
   AiInvalidOutputError,
@@ -26,9 +28,13 @@ import { ConversationService } from './conversation.service';
 const USER_A = '11111111-1111-4111-8111-111111111111';
 const USER_B = '22222222-2222-4222-8222-222222222222';
 const LESSON_ID = '33333333-3333-4333-8333-333333333333';
+const LESSON_ID_2 = '33333333-3333-4333-8333-333333333334';
+const SCENARIO_ID = '33333333-3333-4333-8333-333333333399';
+const PATH_ID = '33333333-3333-4333-8333-333333333388';
 const TASK_ID = '44444444-4444-4444-8444-444444444444';
 const SESSION_ID = '55555555-5555-4555-8555-555555555555';
 const KNOWLEDGE_ID = '66666666-6666-4666-8666-666666666666';
+const KNOWLEDGE_ID_2 = '66666666-6666-4666-8666-666666666667';
 const EVIDENCE_ID = '77777777-7777-4777-8777-777777777777';
 const IDEM_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const IDEM_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -72,6 +78,9 @@ function makeSessionFixture(overrides: Record<string, unknown> = {}) {
   return {
     id: SESSION_ID,
     userId: USER_A,
+    mode: ConversationSessionMode.practice,
+    scenarioId: SCENARIO_ID,
+    learningPathId: PATH_ID,
     lessonId: LESSON_ID,
     communicationTaskId: TASK_ID,
     idempotencyKey: IDEM_1,
@@ -80,6 +89,9 @@ function makeSessionFixture(overrides: Record<string, unknown> = {}) {
     sceneContextZh: '你在机场入境窗口回答官员问题。',
     maxTurns: 8,
     turnCount: 0,
+    hintCount: 0,
+    maxHints: null,
+    passed: null,
     highestAssistanceLevel: AssistanceLevel.none,
     summaryFeedbackJson: null,
     evidenceId: null,
@@ -117,6 +129,8 @@ describe('ConversationService (I4)', () => {
   const createDeps = () => {
     const prisma: any = {
       lesson: { findFirst: jest.fn() },
+      scenario: { findFirst: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      lessonProgress: { upsert: jest.fn() },
       conversationSession: {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
@@ -229,6 +243,8 @@ describe('ConversationService (I4)', () => {
       outcome: 'partial',
       overallFeedback: '目的与停留天数表达清晰，注意 stay 的时态。',
       strengths: ['能够听懂官员提问并直接给出核心信息。'],
+      checklist: [],
+      demonstratedKnowledgeItemIds: [],
       corrections: [
         {
           category: 'grammar',
@@ -550,5 +566,275 @@ describe('ConversationService (I4)', () => {
         code: 'AI_INVALID_OUTPUT',
       });
     }
+  });
+
+  it('enforces lesson_exam hint limits, blocks full_reference, strips fullReferenceEn, writes demonstrated evidence, and marks lesson completed on pass', async () => {
+    const { prisma, coach, masteryDerivation, service } = createDeps();
+    const session = makeSessionFixture({
+      mode: ConversationSessionMode.lesson_exam,
+      maxHints: 1,
+      hintCount: 0,
+    });
+
+    prisma.conversationSession.findFirst.mockImplementation(() =>
+      Promise.resolve({ ...session, turns: [...session.turns] }),
+    );
+    prisma.conversationSession.update.mockImplementation(async ({ data }: any) => {
+      Object.assign(session, data);
+      return { ...session };
+    });
+
+    // Reject full_reference in exam mode
+    await expect(
+      service.submitTurn(USER_A, SESSION_ID, {
+        textEn: "I'm here for sightseeing.",
+        inputMode: 'voice',
+        assistanceLevel: 'full_reference',
+        idempotencyKey: IDEM_1,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'EXAM_ASSISTANCE_NOT_ALLOWED' },
+    });
+    expect(coach.generateReply).not.toHaveBeenCalled();
+
+    // First keyword hint succeeds, increments hintCount to 1, and strips fullReferenceEn
+    coach.generateReply.mockResolvedValue({
+      replyEn: 'Welcome! How long will you stay?',
+      translationZh: '欢迎！您会停留多久？',
+      taskGoalReached: false,
+      shouldWrapUp: false,
+      nextTurnAssist: {
+        hintKeywords: ['five days', 'hotel'],
+        hintPattern: 'I will stay for ...',
+        fullReferenceEn: 'I will stay for five days at Shinjuku Hotel.',
+      },
+    });
+    let turnSeq = 1;
+    prisma.conversationTurn.create.mockImplementation(async ({ data }: any) => {
+      const created = {
+        id: `88888888-8888-4888-8888-88888888890${turnSeq++}`,
+        ...data,
+        createdAt: new Date(),
+      };
+      session.turns.push(created);
+      return created;
+    });
+
+    const firstTurn = await service.submitTurn(USER_A, SESSION_ID, {
+      textEn: "I'm here for sightseeing.",
+      inputMode: 'voice',
+      assistanceLevel: 'hint',
+      idempotencyKey: IDEM_1,
+    });
+    expect(firstTurn.session.hintCount).toBe(1);
+    expect(firstTurn.session.maxHints).toBe(1);
+    expect(firstTurn.assistantTurn.coachHint?.fullReferenceEn).toBe('');
+
+    // Second keyword hint is rejected
+    await expect(
+      service.submitTurn(USER_A, SESSION_ID, {
+        textEn: "I'll stay for a week.",
+        inputMode: 'voice',
+        assistanceLevel: 'hint',
+        idempotencyKey: IDEM_2,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'EXAM_HINT_LIMIT_REACHED' },
+    });
+
+    // Second turn with no hint succeeds
+    await service.submitTurn(USER_A, SESSION_ID, {
+      textEn: "I'm staying here for a week.",
+      inputMode: 'text',
+      assistanceLevel: 'none',
+      idempotencyKey: IDEM_2,
+    });
+
+    // Finish exam -> pass with 1 hint and 1 demonstrated knowledge item
+    coach.evaluateSession.mockResolvedValue({
+      outcome: 'pass',
+      overallFeedback: '所有必考要点清晰达成，顺利通过小节通关考。',
+      strengths: ['准确说明了来访目的与停留时长。'],
+      checklist: [
+        {
+          label: '说明来访目的',
+          lessonId: null,
+          passed: true,
+          evidenceZh: '准确表达了观光目的。',
+        },
+        {
+          label: '说明停留时长',
+          lessonId: null,
+          passed: true,
+          evidenceZh: '清楚说明停留一周。',
+        },
+      ],
+      demonstratedKnowledgeItemIds: [KNOWLEDGE_ID],
+      corrections: [],
+    });
+    prisma.evidenceRecord.create.mockResolvedValue({ id: EVIDENCE_ID });
+    prisma.lessonProgress.upsert.mockResolvedValue({});
+
+    const finished = await service.finishConversation(USER_A, SESSION_ID, {
+      idempotencyKey: IDEM_FINISH,
+    });
+
+    expect(finished.passed).toBe(true);
+    expect(finished.hintCount).toBe(1);
+    expect(finished.checklist).toHaveLength(2);
+    expect(finished.demonstratedKnowledgeItemIds).toEqual([KNOWLEDGE_ID]);
+    // 1 session-level evidence + 1 demonstrated knowledge-item evidence (with communicationTaskId: null)
+    expect(prisma.evidenceRecord.create).toHaveBeenCalledTimes(2);
+    expect(prisma.evidenceRecord.create).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          knowledgeItemId: KNOWLEDGE_ID,
+          communicationTaskId: null,
+          assistanceLevel: AssistanceLevel.hint,
+          outcome: EvidenceOutcome.pass,
+        }),
+      }),
+    );
+    expect(masteryDerivation.recomputeKnowledgeItem).toHaveBeenCalledWith(
+      prisma,
+      USER_A,
+      KNOWLEDGE_ID,
+    );
+    expect(prisma.lessonProgress.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({
+          status: LessonProgressStatus.completed,
+        }),
+      }),
+    );
+  });
+
+  it('locks scenario_exam until all active lessons pass, then allows starting and passing scenario_exam', async () => {
+    const { prisma, coach, service } = createDeps();
+    prisma.conversationSession.findUnique.mockResolvedValue(null);
+
+    const makeScenarioRecord = (lesson2Passed: boolean) => ({
+      id: SCENARIO_ID,
+      userId: USER_A,
+      title: '日本旅游酒店入住',
+      user: { profile: { selfAssessedLevel: 'beginner' } },
+      paths: [
+        {
+          id: PATH_ID,
+          status: LearningPathStatus.succeeded,
+          lessons: [
+            {
+              id: LESSON_ID,
+              title: '前台办理入住',
+              summary: '报预订信息与拿房卡',
+              previewExpressionsJson: ['I have a reservation.'],
+              communicationTask: {
+                id: TASK_ID,
+                goalDescription: '顺利办理入住',
+                successCriteria: '说清姓名并确认房型',
+              },
+              conversationSessions: [{ id: 'pass-1', passed: true }],
+              materials: [
+                {
+                  knowledgeLinks: [
+                    {
+                      knowledgeItem: {
+                        id: KNOWLEDGE_ID,
+                        expression: 'I have a reservation.',
+                        meaningZh: '我有预订。',
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              id: LESSON_ID_2,
+              title: '退房并寄存行李',
+              summary: '确认账单与寄存行李',
+              previewExpressionsJson: ['Could you store my luggage?'],
+              communicationTask: {
+                id: '44444444-4444-4444-8444-444444444445',
+                goalDescription: '退房并寄存行李',
+                successCriteria: '说明退房与取行李时间',
+              },
+              conversationSessions: lesson2Passed
+                ? [{ id: 'pass-2', passed: true }]
+                : [],
+              materials: [
+                {
+                  knowledgeLinks: [
+                    {
+                      knowledgeItem: {
+                        id: KNOWLEDGE_ID_2,
+                        expression: 'Could you store my luggage?',
+                        meaningZh: '可以帮我寄存行李吗？',
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    // Locked when only 1 of 2 lessons passed
+    prisma.scenario.findFirst.mockResolvedValueOnce(makeScenarioRecord(false));
+    await expect(
+      service.startScenarioExam(USER_A, SCENARIO_ID, {
+        idempotencyKey: IDEM_1,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'SCENARIO_EXAM_LOCKED' },
+    });
+    expect(coach.generateOpening).not.toHaveBeenCalled();
+
+    // Unlocked when both lessons passed
+    prisma.scenario.findFirst.mockResolvedValueOnce(makeScenarioRecord(true));
+    prisma.conversationSession.findFirst.mockResolvedValueOnce(null);
+    coach.generateOpening.mockResolvedValue({
+      partnerRole: 'Hotel Front Desk',
+      sceneContextZh: '你正在酒店大堂完成入住到退房的全流程综合考核。',
+      openingLineEn: 'Welcome to Sakura Hotel! Do you have a reservation?',
+      openingTranslationZh: '欢迎来到樱花酒店！请问您有预订吗？',
+      nextTurnAssist: {
+        hintKeywords: ['reservation', 'check in'],
+        hintPattern: 'Yes, I have a ...',
+        fullReferenceEn: 'Yes, I have a reservation under Wang.',
+      },
+    });
+    prisma.conversationSession.create.mockImplementation(async ({ data }: any) => ({
+      id: SESSION_ID,
+      ...data,
+      startedAt: new Date(),
+      completedAt: null,
+      evidenceId: null,
+      summaryFeedbackJson: null,
+      turns: [
+        {
+          id: 't-0',
+          turnIndex: 0,
+          speaker: ConversationSpeaker.assistant,
+          textEn: data.turns.create.textEn,
+          translationZh: data.turns.create.translationZh,
+          inputMode: null,
+          assistanceLevel: null,
+          coachHintJson: data.turns.create.coachHintJson,
+          createdAt: new Date(),
+        },
+      ],
+    }));
+
+    const started = await service.startScenarioExam(USER_A, SCENARIO_ID, {
+      idempotencyKey: IDEM_1,
+    });
+    expect(started.created).toBe(true);
+    expect(started.session.mode).toBe(ConversationSessionMode.scenario_exam);
+    expect(started.session.maxHints).toBe(1);
+    expect(started.session.maxTurns).toBe(8);
+    expect(started.session.turns[0]?.coachHint?.fullReferenceEn).toBe('');
   });
 });

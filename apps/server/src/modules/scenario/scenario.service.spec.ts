@@ -1,5 +1,8 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import {
+  AssistanceLevel,
+  ConversationSessionMode,
+  ConversationSessionStatus,
   KnowledgeMasteryState,
   KnowledgeUsageSlot,
   LearningPathStatus,
@@ -114,6 +117,8 @@ function createInMemoryPrisma() {
   const knowledgeItems = new Map<string, StoredKnowledgeItem>();
   const lessonKnowledgeItems = new Map<string, StoredLessonKnowledgeItem>();
   const progresses = new Map<string, LessonProgressStatus>();
+  const passedLessonExams = new Set<string>();
+  const passedScenarioExams = new Map<string, AssistanceLevel[]>();
 
   const hydratePath = (path: StoredPath) => {
     const pathModules = Array.from(modules.values())
@@ -123,24 +128,43 @@ function createInMemoryPrisma() {
     const pathLessons = Array.from(lessons.values())
       .filter((l) => l.pathId === path.id)
       .sort((a, b) => a.sortOrder - b.sortOrder)
-      .map((lesson) => ({
-        ...lesson,
-        communicationTask:
-          Array.from(tasks.values()).find((t) => t.lessonId === lesson.id) ?? null,
-        materials: Array.from(materials.values())
-          .filter(
-            (m) =>
-              m.lessonId === lesson.id &&
-              m.status === LessonMaterialStatus.succeeded,
-          )
-          .slice(0, 1)
-          .map((m) => ({ status: m.status })),
-      }));
+      .map((lesson) => {
+        const status = progresses.get(`${path.userId}:${lesson.id}`);
+        const passed = passedLessonExams.has(`${path.userId}:${lesson.id}`);
+        return {
+          ...lesson,
+          progress: status ? [{ status }] : [],
+          conversationSessions: passed
+            ? [
+                {
+                  mode: ConversationSessionMode.lesson_exam,
+                  status: ConversationSessionStatus.completed,
+                  passed: true,
+                },
+              ]
+            : [],
+          communicationTask:
+            Array.from(tasks.values()).find((t) => t.lessonId === lesson.id) ?? null,
+          materials: Array.from(materials.values())
+            .filter(
+              (m) =>
+                m.lessonId === lesson.id &&
+                m.status === LessonMaterialStatus.succeeded,
+            )
+            .slice(0, 1)
+            .map((m) => ({ status: m.status })),
+        };
+      });
+
+    const scenarioExamPasses = passedScenarioExams.get(`${path.userId}:${path.id}`) ?? [];
 
     return {
       ...path,
       scenario: scenarios.get(path.scenarioId)!,
       user: { id: path.userId, profile: null },
+      conversationSessions: scenarioExamPasses.map((level) => ({
+        highestAssistanceLevel: level,
+      })),
       modules: pathModules,
       lessons: pathLessons,
     };
@@ -156,6 +180,8 @@ function createInMemoryPrisma() {
     knowledgeItems,
     lessonKnowledgeItems,
     progresses,
+    passedLessonExams,
+    passedScenarioExams,
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(prisma),
     scenario: {
       findMany: async ({
@@ -180,14 +206,34 @@ function createInMemoryPrisma() {
                   .filter((l) => l.pathId === p.id && l.archivedAt === null)
                   .sort((a, b) => a.sortOrder - b.sortOrder)
                   .map((lesson) => {
-                    const status = progresses.get(`${where.userId ?? scenario.userId}:${lesson.id}`);
+                    const ownerId = where.userId ?? scenario.userId;
+                    const status = progresses.get(`${ownerId}:${lesson.id}`);
+                    const passed = passedLessonExams.has(`${ownerId}:${lesson.id}`);
                     return {
                       id: lesson.id,
                       title: lesson.title,
                       progress: status ? [{ status }] : [],
+                      conversationSessions: passed
+                        ? [
+                            {
+                              mode: ConversationSessionMode.lesson_exam,
+                              status: ConversationSessionStatus.completed,
+                              passed: true,
+                            },
+                          ]
+                        : [],
                     };
                   });
-                return { ...p, lessons: pathLessons };
+                const scenarioExamPasses =
+                  passedScenarioExams.get(`${where.userId ?? scenario.userId}:${p.id}`) ?? [];
+                return {
+                  ...p,
+                  conversationSessions: scenarioExamPasses.map((level, idx) => ({
+                    id: `se-${idx}`,
+                    highestAssistanceLevel: level,
+                  })),
+                  lessons: pathLessons,
+                };
               });
             return { ...scenario, paths: latestPaths };
           });
@@ -704,7 +750,7 @@ describe('Scenario I1 Acceptance Criteria [auto]', () => {
     expect(archivedLesson?.archivedAt).toBeInstanceOf(Date);
   });
 
-  it('returns completedLessonCount and nextLessonTitle in listScenarios', async () => {
+  it('derives completedLessonCount, scenarioExamUnlocked, and scenarioExamPassed from exam passes', async () => {
     const llmMock = jest.fn().mockResolvedValue({
       content: VALID_FOUR_LESSON_PLAN,
       model: 'stub',
@@ -718,16 +764,51 @@ describe('Scenario I1 Acceptance Criteria [auto]', () => {
     await executor.execute(created.pathId);
 
     const detail = await service.getScenarioDetail(userA, created.scenarioId);
-    const [lesson0, lesson1, lesson2] = detail.currentPath!.lessons;
+    const [lesson0, lesson1, lesson2, lesson3] = detail.currentPath!.lessons;
 
+    // Legacy manual progress without passed lesson_exam counts as in_progress, NOT completed
     prisma.progresses.set(`${userA}:${lesson0!.id}`, LessonProgressStatus.completed);
     prisma.progresses.set(`${userA}:${lesson2!.id}`, LessonProgressStatus.in_progress);
 
-    const list = await service.listScenarios(userA);
-    expect(list).toHaveLength(1);
+    let list = await service.listScenarios(userA);
+    expect(list[0]?.completedLessonCount).toBe(0);
+    expect(list[0]?.scenarioExamPassed).toBe(false);
+
+    // Pass lesson0 exam -> completedLessonCount becomes 1, scenario exam still locked
+    prisma.passedLessonExams.add(`${userA}:${lesson0!.id}`);
+    list = await service.listScenarios(userA);
     expect(list[0]?.lessonCount).toBe(4);
     expect(list[0]?.completedLessonCount).toBe(1);
     expect(list[0]?.nextLessonTitle).toBe(lesson2!.title);
+
+    let updatedDetail = await service.getScenarioDetail(userA, created.scenarioId);
+    expect(updatedDetail.currentPath?.passedLessonCount).toBe(1);
+    expect(updatedDetail.currentPath?.scenarioExamUnlocked).toBe(false);
+    expect(updatedDetail.currentPath?.lessons[0]?.lessonExamPassed).toBe(true);
+    expect(updatedDetail.currentPath?.lessons[0]?.progressStatus).toBe(
+      LessonProgressStatus.completed,
+    );
+
+    // Pass all remaining lessons -> scenario exam unlocks
+    prisma.passedLessonExams.add(`${userA}:${lesson1!.id}`);
+    prisma.passedLessonExams.add(`${userA}:${lesson2!.id}`);
+    prisma.passedLessonExams.add(`${userA}:${lesson3!.id}`);
+    updatedDetail = await service.getScenarioDetail(userA, created.scenarioId);
+    expect(updatedDetail.currentPath?.passedLessonCount).toBe(4);
+    expect(updatedDetail.currentPath?.scenarioExamUnlocked).toBe(true);
+    expect(updatedDetail.currentPath?.scenarioExamPassed).toBe(false);
+
+    // Pass scenario capstone exam -> scenarioExamPassed becomes true
+    prisma.passedScenarioExams.set(`${userA}:${created.pathId}`, [
+      AssistanceLevel.none,
+    ]);
+    updatedDetail = await service.getScenarioDetail(userA, created.scenarioId);
+    expect(updatedDetail.currentPath?.scenarioExamPassed).toBe(true);
+    expect(updatedDetail.currentPath?.scenarioExamBestAssistance).toBe(
+      AssistanceLevel.none,
+    );
+    list = await service.listScenarios(userA);
+    expect(list[0]?.scenarioExamPassed).toBe(true);
   });
 
   it('instantiates prebuilt preset bundle synchronously with materials and zero AI quota usage', async () => {

@@ -5,7 +5,6 @@ import '../features/auth/auth_controller.dart';
 import '../features/auth/login_screen.dart';
 import '../features/conversation/voice_roleplay_screen.dart';
 import '../features/health/health_screen.dart';
-import '../features/learning/active_practice_screen.dart';
 import '../features/learning/lesson_learning_screen.dart';
 import '../features/review/review_queue_screen.dart';
 import '../features/scenario/create_scenario_screen.dart';
@@ -77,6 +76,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        path: '/scenarios/:scenarioId/exam',
+        builder: (context, state) {
+          final scenarioId = state.pathParameters['scenarioId'] ?? '';
+          return VoiceRoleplayScreen(
+            scenarioId: scenarioId,
+            mode: 'scenario_exam',
+          );
+        },
+      ),
+      GoRoute(
         path: '/lessons/:lessonId',
         builder: (context, state) {
           final lessonId = state.pathParameters['lessonId'] ?? '';
@@ -84,17 +93,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
-        path: '/lessons/:lessonId/practice',
-        builder: (context, state) {
-          final lessonId = state.pathParameters['lessonId'] ?? '';
-          return ActivePracticeScreen(lessonId: lessonId);
-        },
-      ),
-      GoRoute(
         path: '/lessons/:lessonId/conversation',
         builder: (context, state) {
           final lessonId = state.pathParameters['lessonId'] ?? '';
-          return VoiceRoleplayScreen(lessonId: lessonId);
+          final mode = state.uri.queryParameters['mode'] == 'lesson_exam'
+              ? 'lesson_exam'
+              : 'practice';
+          return VoiceRoleplayScreen(lessonId: lessonId, mode: mode);
         },
       ),
       GoRoute(

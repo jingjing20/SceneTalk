@@ -11,9 +11,16 @@ import 'conversation_repository.dart';
 import 'voice_recorder_service.dart';
 
 class VoiceRoleplayScreen extends ConsumerStatefulWidget {
-  const VoiceRoleplayScreen({super.key, required this.lessonId});
+  const VoiceRoleplayScreen({
+    super.key,
+    this.lessonId,
+    this.scenarioId,
+    this.mode = 'practice',
+  });
 
-  final String lessonId;
+  final String? lessonId;
+  final String? scenarioId;
+  final String mode;
 
   @override
   ConsumerState<VoiceRoleplayScreen> createState() =>
@@ -30,7 +37,13 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
   final TextEditingController _textController = TextEditingController();
 
   ConversationLessonBrief? _lesson;
+  ScenarioExamBrief? _scenarioExam;
   ConversationSessionData? _session;
+  bool _scenarioLocked = false;
+
+  bool get _isLessonExam => widget.mode == 'lesson_exam';
+  bool get _isScenarioExam => widget.mode == 'scenario_exam';
+  bool get _isExam => _isLessonExam || _isScenarioExam;
 
   bool _loading = true;
   bool _startingSession = false;
@@ -69,6 +82,30 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant VoiceRoleplayScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.lessonId != widget.lessonId ||
+        oldWidget.scenarioId != widget.scenarioId ||
+        oldWidget.mode != widget.mode) {
+      _recordTimer?.cancel();
+      _tts.stop();
+      _recorder.deleteTempFile(_pendingAudioPath);
+      _pendingAudioPath = null;
+      _lesson = null;
+      _scenarioExam = null;
+      _session = null;
+      _scenarioLocked = false;
+      _currentAssistanceLevel = 'none';
+      _visibleAssistTier = 'none';
+      _pendingTranscript = null;
+      _pendingSttDurationMs = null;
+      _pendingTurnIdempotencyKey = null;
+      _revealedTranslationIds.clear();
+      _loadLatestOrStart();
+    }
+  }
+
+  @override
   void dispose() {
     _recordTimer?.cancel();
     _tts.dispose();
@@ -82,13 +119,50 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
   Future<void> _loadLatestOrStart() async {
     setState(() {
       _loading = true;
+      _scenarioLocked = false;
       _fatalError = null;
       _inlineError = null;
     });
 
     try {
       final repo = ref.read(conversationRepositoryProvider);
-      final latest = await repo.fetchLatestConversation(widget.lessonId);
+      if (_isScenarioExam) {
+        final scenarioId = widget.scenarioId ?? '';
+        final latest = await repo.fetchLatestScenarioExam(scenarioId);
+        if (!mounted) return;
+
+        _scenarioExam = latest.scenario;
+        if (!latest.scenario.unlocked && latest.session == null) {
+          setState(() {
+            _scenarioLocked = true;
+            _loading = false;
+          });
+          return;
+        }
+        if (latest.session != null) {
+          final session = latest.session!;
+          setState(() {
+            _session = session;
+            _shouldWrapUp = session.turnCount >= session.maxTurns;
+            _loading = false;
+          });
+          _scrollToBottomSoon();
+          _autoSpeakLatestAiTurn(session);
+          return;
+        }
+
+        setState(() {
+          _loading = false;
+        });
+        await _startNewSession(forceNew: false);
+        return;
+      }
+
+      final lessonId = widget.lessonId ?? '';
+      final latest = await repo.fetchLatestConversation(
+        lessonId,
+        mode: widget.mode,
+      );
       if (!mounted) return;
 
       _lesson = latest.lesson;
@@ -137,11 +211,18 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
 
     try {
       final repo = ref.read(conversationRepositoryProvider);
-      final session = await repo.startConversation(
-        lessonId: widget.lessonId,
-        idempotencyKey: _uuid.v4(),
-        forceNew: forceNew,
-      );
+      final session = _isScenarioExam
+          ? await repo.startScenarioExam(
+              scenarioId: widget.scenarioId ?? '',
+              idempotencyKey: _uuid.v4(),
+              forceNew: forceNew,
+            )
+          : await repo.startConversation(
+              lessonId: widget.lessonId ?? '',
+              idempotencyKey: _uuid.v4(),
+              forceNew: forceNew,
+              mode: widget.mode,
+            );
       if (!mounted) return;
 
       setState(() {
@@ -396,6 +477,8 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
       setState(() {
         _session = session.copyWith(
           turnCount: result.turnCount,
+          hintCount: result.hintCount,
+          maxHints: result.maxHints,
           highestAssistanceLevel: result.highestAssistanceLevel,
           turns: nextTurns,
         );
@@ -456,6 +539,9 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
       setState(() {
         _session = session.copyWith(
           status: 'completed',
+          hintCount: finished.hintCount,
+          maxHints: finished.maxHints,
+          passed: finished.passed,
           highestAssistanceLevel: finished.highestAssistanceLevel,
           evidenceId: finished.evidenceId,
           summaryFeedback: finished.feedback,
@@ -473,6 +559,14 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
   }
 
   void _openAssistTier(String tier) {
+    if (_isExam) {
+      if (tier != 'hint') return;
+      final session = _session;
+      final alreadyUsedThisTurn = _currentAssistanceLevel == 'hint';
+      if (!alreadyUsedThisTurn && session != null && !session.canUseHint) {
+        return;
+      }
+    }
     setState(() {
       if (_visibleAssistTier == tier) {
         _visibleAssistTier = 'none';
@@ -532,10 +626,20 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
     final isActive = session?.isActive ?? false;
     final canFinish = isActive && (session?.turnCount ?? 0) >= 1 && !_finishing;
 
+    final titleText = _isScenarioExam
+        ? (_scenarioExam?.title.isNotEmpty == true
+            ? '大考 · ${_scenarioExam!.title}'
+            : '场景综合大考')
+        : _isLessonExam
+            ? (_lesson?.title.isNotEmpty == true
+                ? '通关考 · ${_lesson!.title}'
+                : '小节通关考')
+            : (_lesson?.title.isNotEmpty == true ? _lesson!.title : '语音陪练');
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          _lesson?.title.isNotEmpty == true ? _lesson!.title : '语音陪练',
+          titleText,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -578,7 +682,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
             TextButton(
               onPressed: canFinish ? _finishSession : null,
               child: Text(
-                '结束反馈',
+                _isExam ? '交卷评分' : '结束反馈',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -621,7 +725,13 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  _startingSession ? '正在进入角色并准备开场白' : '正在加载陪练会话',
+                  _startingSession
+                      ? (_isScenarioExam
+                          ? '正在准备场景综合大考'
+                          : _isLessonExam
+                              ? '正在准备小节通关考'
+                              : '正在进入角色并准备开场白')
+                      : (_isExam ? '正在加载考试会话' : '正在加载陪练会话'),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -629,10 +739,12 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'AI 将扮演本课真实沟通对象发起语音对话，支持按需提示与任务反馈。',
+                Text(
+                  _isExam
+                      ? '本场考核禁止查看完整参考表达，最多允许使用 1 次关键词提示，保留文字输入兜底。'
+                      : 'AI 将扮演本课真实沟通对象发起语音对话，支持按需提示与任务反馈。',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 13,
                     color: AppColors.inkSecondary,
                     height: 1.45,
@@ -643,6 +755,10 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
           ),
         ),
       );
+    }
+
+    if (_scenarioLocked && _scenarioExam != null) {
+      return _buildLockedScenarioExamView(_scenarioExam!);
     }
 
     if (_fatalError != null || _session == null) {
@@ -755,41 +871,121 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
     );
   }
 
+  Widget _buildLockedScenarioExamView(ScenarioExamBrief scenario) {
+    final remaining =
+        (scenario.totalLessonCount - scenario.passedLessonCount).clamp(0, 99);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceMuted,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(
+                  Icons.lock_outline_rounded,
+                  size: 26,
+                  color: AppColors.inkSecondary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                '场景综合大考尚未解锁',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.inkPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '已通关 ${scenario.passedLessonCount} / ${scenario.totalLessonCount} 节小节，还差 $remaining 节小节通关考即可解锁本场景终极综合大考。',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: AppColors.inkSecondary,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => context.pop(),
+                  child: const Text('返回学习路径'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildMissionHeader(ConversationSessionData session) {
+    final isExam = session.isExam;
+    final headerBg =
+        isExam ? AppColors.brandPrimarySoft : AppColors.brandAccentSoft;
+    final headerBorder =
+        isExam ? const Color(0xFFD0DFEF) : const Color(0xFFCFFAFE);
+    final badgeInk = isExam ? AppColors.brandPrimary : AppColors.brandAccent;
+    final badgeText = session.isScenarioExam
+        ? '场景综合大考 · 对方：${session.partnerRole}'
+        : session.isLessonExam
+            ? '小节通关考 · 对方：${session.partnerRole}'
+            : '对方：${session.partnerRole}';
+
     return InkWell(
       onTap: () => setState(() => _missionExpanded = !_missionExpanded),
       borderRadius: BorderRadius.circular(14),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         decoration: BoxDecoration(
-          color: AppColors.brandAccentSoft,
+          color: headerBg,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFCFFAFE)),
+          border: Border.all(color: headerBorder),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    '对方：${session.partnerRole}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.brandAccent,
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      badgeText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: badgeInk,
+                      ),
                     ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 Text(
                   '第 ${session.turnCount} / ${session.maxTurns} 轮',
                   style: const TextStyle(
@@ -804,7 +1000,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
                       ? Icons.keyboard_arrow_up_rounded
                       : Icons.keyboard_arrow_down_rounded,
                   size: 18,
-                  color: AppColors.brandAccent,
+                  color: badgeInk,
                 ),
               ],
             ),
@@ -819,7 +1015,19 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
                 height: 1.4,
               ),
             ),
+            if (isExam) ...[
+              const SizedBox(height: 6),
+              Text(
+                '考场规则：禁看参考表达，整场最多 ${session.maxHints ?? 1} 次关键词提示（已用 ${session.hintCount} 次）',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.brandPrimary,
+                ),
+              ),
+            ],
             if (_missionExpanded &&
+                !session.isScenarioExam &&
                 _lesson?.goalDescription != null &&
                 _lesson!.goalDescription!.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -831,6 +1039,46 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
                   height: 1.4,
                 ),
               ),
+              if (_lesson?.successCriteria != null &&
+                  _lesson!.successCriteria!.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '通关标准：${_lesson!.successCriteria!}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.inkSecondary,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ],
+            if (_missionExpanded &&
+                session.isScenarioExam &&
+                _scenarioExam != null &&
+                _scenarioExam!.tasks.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const Text(
+                '本场大考覆盖环节：',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.brandPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              ..._scenarioExam!.tasks.asMap().entries.map(
+                    (entry) => Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(
+                        '${entry.key + 1}. ${entry.value.title}：${entry.value.goalDescription}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.inkSecondary,
+                          height: 1.38,
+                        ),
+                      ),
+                    ),
+                  ),
             ],
           ],
         ),
@@ -1075,8 +1323,12 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
           Expanded(
             child: Text(
               turnLimitReached
-                  ? '已达到本轮最大对话次数，点击查看沟通任务反馈。'
-                  : '本次沟通目标已基本达成，可以收尾查看任务反馈。',
+                  ? (_isExam
+                      ? '已达到本场最大对话轮次，点击交卷评分查看是否通关。'
+                      : '已达到本轮最大对话次数，点击查看沟通任务反馈。')
+                  : (_isExam
+                      ? '本场考察环节已基本覆盖，可以交卷评分查看成绩单。'
+                      : '本次沟通目标已基本达成，可以收尾查看任务反馈。'),
               style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1093,7 +1345,10 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
               minimumSize: const Size(0, 36),
               padding: const EdgeInsets.symmetric(horizontal: 12),
             ),
-            child: const Text('查看反馈', style: TextStyle(fontSize: 12.5)),
+            child: Text(
+              _isExam ? '交卷评分' : '查看反馈',
+              style: const TextStyle(fontSize: 12.5),
+            ),
           ),
         ],
       ),
@@ -1277,43 +1532,76 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (!turnLimitReached && latestHint != null) ...[
-                Row(
-                  children: [
-                    _AssistChip(
-                      label: '关键词提示',
-                      active: _visibleAssistTier == 'hint',
-                      used: _currentAssistanceLevel == 'hint' ||
-                          _currentAssistanceLevel == 'full_reference',
-                      onTap: () => _openAssistTier('hint'),
-                    ),
-                    const SizedBox(width: 8),
-                    _AssistChip(
-                      label: '看参考表达',
-                      active: _visibleAssistTier == 'full_reference',
-                      used: _currentAssistanceLevel == 'full_reference',
-                      onTap: () => _openAssistTier('full_reference'),
-                    ),
-                    const Spacer(),
-                    Text(
-                      _currentAssistanceLevel == 'none'
-                          ? '本轮无提示'
-                          : _currentAssistanceLevel == 'hint'
-                              ? '本轮已用提示'
-                              : '本轮已看参考',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.inkMuted,
+                if (session.isExam) ...[
+                  Row(
+                    children: [
+                      _AssistChip(
+                        label: _currentAssistanceLevel == 'hint'
+                            ? '关键词提示（本轮已用）'
+                            : session.canUseHint
+                                ? '关键词提示（剩 ${session.remainingHints}/${session.maxHints ?? 1}）'
+                                : '关键词提示已用完',
+                        active: _visibleAssistTier == 'hint',
+                        used: _currentAssistanceLevel == 'hint',
+                        disabled: _currentAssistanceLevel != 'hint' &&
+                            !session.canUseHint,
+                        onTap: () => _openAssistTier('hint'),
                       ),
-                    ),
-                  ],
-                ),
+                      const Spacer(),
+                      Text(
+                        _currentAssistanceLevel == 'hint'
+                            ? '发送后计入 1 次提示'
+                            : session.hintCount == 0
+                                ? '当前零提示作答'
+                                : '已用 ${session.hintCount}/${session.maxHints ?? 1} 次提示',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.inkMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  Row(
+                    children: [
+                      _AssistChip(
+                        label: '关键词提示',
+                        active: _visibleAssistTier == 'hint',
+                        used: _currentAssistanceLevel == 'hint' ||
+                            _currentAssistanceLevel == 'full_reference',
+                        onTap: () => _openAssistTier('hint'),
+                      ),
+                      const SizedBox(width: 8),
+                      _AssistChip(
+                        label: '看参考表达',
+                        active: _visibleAssistTier == 'full_reference',
+                        used: _currentAssistanceLevel == 'full_reference',
+                        onTap: () => _openAssistTier('full_reference'),
+                      ),
+                      const Spacer(),
+                      Text(
+                        _currentAssistanceLevel == 'none'
+                            ? '本轮无提示'
+                            : _currentAssistanceLevel == 'hint'
+                                ? '本轮已用提示'
+                                : '本轮已看参考',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.inkMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 10),
               ],
               if (turnLimitReached)
                 FilledButton.icon(
                   onPressed: _finishing ? null : _finishSession,
                   icon: const Icon(Icons.assessment_outlined, size: 19),
-                  label: const Text('结束本次陪练并生成反馈'),
+                  label: Text(
+                    _isExam ? '结束考试并交卷评分' : '结束本次陪练并生成反馈',
+                  ),
                 )
               else if (_pendingTranscript != null)
                 _buildTranscriptConfirmDock()
@@ -1514,33 +1802,55 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
 
   Widget _buildCompletedFeedbackView(ConversationSessionData session) {
     final feedback = session.summaryFeedback!;
-    final (bannerBg, bannerBorder, bannerInk, bannerTitle) =
-        switch (feedback.outcome) {
-      'pass' => (
-          AppColors.successBg,
-          const Color(0xFFA6F4C5),
-          AppColors.successInk,
-          '沟通任务达成',
-        ),
-      'fail' => (
-          AppColors.dangerBg,
-          const Color(0xFFFECDCA),
-          AppColors.dangerInk,
-          '任务尚未达成，建议再练一次',
-        ),
-      _ => (
-          AppColors.warningBg,
-          const Color(0xFFFED7AA),
-          AppColors.warningInk,
-          '基本达成，有重点改进点',
-        ),
-    };
+    final isExam = session.isExam;
+    final examPassed = session.passed == true;
 
-    final assistTag = switch (session.highestAssistanceLevel) {
-      'none' => '全程独立完成',
-      'hint' => '借助提示完成',
-      _ => '借助完整参考完成',
-    };
+    final (bannerBg, bannerBorder, bannerInk, bannerTitle) = isExam
+        ? (examPassed
+            ? (
+                AppColors.successBg,
+                const Color(0xFFA6F4C5),
+                AppColors.successInk,
+                session.isScenarioExam ? '场景综合大考通关' : '小节通关考通过',
+              )
+            : (
+                AppColors.dangerBg,
+                const Color(0xFFFECDCA),
+                AppColors.dangerInk,
+                session.isScenarioExam ? '综合大考暂未通过' : '小节通关考暂未通过',
+              ))
+        : switch (feedback.outcome) {
+            'pass' => (
+                AppColors.successBg,
+                const Color(0xFFA6F4C5),
+                AppColors.successInk,
+                '沟通任务达成',
+              ),
+            'fail' => (
+                AppColors.dangerBg,
+                const Color(0xFFFECDCA),
+                AppColors.dangerInk,
+                '任务尚未达成，建议再练一次',
+              ),
+            _ => (
+                AppColors.warningBg,
+                const Color(0xFFFED7AA),
+                AppColors.warningInk,
+                '基本达成，有重点改进点',
+              ),
+          };
+
+    final assistTag = isExam
+        ? (examPassed
+            ? (session.hintCount == 0 ? '零提示独立通关' : '1 次提示通关')
+            : (session.hintCount == 0
+                ? '零提示作答'
+                : '已用 ${session.hintCount} 次提示'))
+        : switch (session.highestAssistanceLevel) {
+            'none' => '全程独立完成',
+            'hint' => '借助提示完成',
+            _ => '借助完整参考完成',
+          };
 
     return Column(
       children: [
@@ -1560,6 +1870,16 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
                   children: [
                     Row(
                       children: [
+                        if (isExam) ...[
+                          Icon(
+                            examPassed
+                                ? Icons.workspace_premium_rounded
+                                : Icons.replay_circle_filled_rounded,
+                            size: 22,
+                            color: bannerInk,
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         Expanded(
                           child: Text(
                             bannerTitle,
@@ -1590,6 +1910,19 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
                         ),
                       ],
                     ),
+                    if (isExam && examPassed) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        session.isScenarioExam
+                            ? '恭喜！你已完成该场景全部核心沟通目标的实战验收。'
+                            : '本课已自动标记为「已通关」，继续推进下一节吧。',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: bannerInk,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     Text(
                       feedback.overallFeedback,
@@ -1602,6 +1935,92 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
                   ],
                 ),
               ),
+              if (feedback.checklist.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                Text(
+                  session.isScenarioExam ? '分小节大考成绩单' : '逐项通关验收清单',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ...feedback.checklist.map(
+                  (item) => Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: item.passed
+                            ? const Color(0xFFA6F4C5)
+                            : const Color(0xFFFECDCA),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(
+                            item.passed
+                                ? Icons.check_circle_rounded
+                                : Icons.cancel_rounded,
+                            size: 18,
+                            color: item.passed
+                                ? AppColors.successInk
+                                : AppColors.dangerInk,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      item.label,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.inkPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    item.passed ? '通过' : '未达标',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: item.passed
+                                          ? AppColors.successInk
+                                          : AppColors.dangerInk,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                item.evidenceZh,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.inkSecondary,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               if (feedback.strengths.isNotEmpty) ...[
                 const SizedBox(height: 18),
                 const Text(
@@ -1816,30 +2235,140 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => context.pop(),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48),
-                      ),
-                      child: const Text('返回课程'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => _startNewSession(forceNew: true),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48),
-                      ),
-                      child: const Text('再来一轮陪练'),
-                    ),
-                  ),
-                ],
+              child: _buildCompletedBottomActions(session),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCompletedBottomActions(ConversationSessionData session) {
+    if (session.isLessonExam) {
+      final passed = session.passed == true;
+      final nextLessonId = _lesson?.nextLessonId;
+      if (passed) {
+        return Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => _startNewSession(forceNew: true),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                ),
+                child: const Text('再考一次'),
               ),
             ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledButton(
+                onPressed: () {
+                  if (nextLessonId != null && nextLessonId.isNotEmpty) {
+                    context.pushReplacement('/lessons/$nextLessonId');
+                  } else {
+                    context.pop();
+                  }
+                },
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                ),
+                child: Text(
+                  nextLessonId != null && nextLessonId.isNotEmpty
+                      ? '继续下一课'
+                      : '返回路径查看大考',
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+
+      return Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () {
+                if (widget.lessonId != null && widget.lessonId!.isNotEmpty) {
+                  context.pushReplacement(
+                    '/lessons/${widget.lessonId}/conversation?mode=practice',
+                  );
+                } else {
+                  context.pop();
+                }
+              },
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              child: const Text('去语音陪练'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton(
+              onPressed: () => _startNewSession(forceNew: true),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              child: const Text('重新挑战通关考'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (session.isScenarioExam) {
+      return Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () => context.pop(),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              child: const Text('返回学习路径'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton(
+              onPressed: () => _startNewSession(forceNew: true),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              child: const Text('再次挑战大考'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton(
+            onPressed: () => _startNewSession(forceNew: true),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+            child: const Text('再来一轮陪练'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton(
+            onPressed: () {
+              if (widget.lessonId != null && widget.lessonId!.isNotEmpty) {
+                context.pushReplacement(
+                  '/lessons/${widget.lessonId}/conversation?mode=lesson_exam',
+                );
+              } else {
+                context.pop();
+              }
+            },
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+            child: const Text('进入小节通关考'),
           ),
         ),
       ],
@@ -1853,33 +2382,39 @@ class _AssistChip extends StatelessWidget {
     required this.active,
     required this.used,
     required this.onTap,
+    this.disabled = false,
   });
 
   final String label;
   final bool active;
   final bool used;
   final VoidCallback onTap;
+  final bool disabled;
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: onTap,
+      onTap: disabled ? null : onTap,
       borderRadius: BorderRadius.circular(18),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
-          color: active
-              ? AppColors.brandPrimary
-              : used
-                  ? AppColors.brandPrimarySoft
-                  : AppColors.surfaceMuted,
+          color: disabled
+              ? AppColors.surfaceMuted
+              : active
+                  ? AppColors.brandPrimary
+                  : used
+                      ? AppColors.brandPrimarySoft
+                      : AppColors.surfaceMuted,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: active
-                ? AppColors.brandPrimary
-                : used
-                    ? const Color(0xFFBBD0E8)
-                    : AppColors.border,
+            color: disabled
+                ? AppColors.border
+                : active
+                    ? AppColors.brandPrimary
+                    : used
+                        ? const Color(0xFFBBD0E8)
+                        : AppColors.border,
           ),
         ),
         child: Text(
@@ -1887,11 +2422,13 @@ class _AssistChip extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
-            color: active
-                ? Colors.white
-                : used
-                    ? AppColors.brandPrimary
-                    : AppColors.inkSecondary,
+            color: disabled
+                ? AppColors.inkMuted
+                : active
+                    ? Colors.white
+                    : used
+                        ? AppColors.brandPrimary
+                        : AppColors.inkSecondary,
           ),
         ),
       ),
