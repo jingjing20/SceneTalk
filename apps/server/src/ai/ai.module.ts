@@ -6,7 +6,6 @@ import { LLM_CLIENT_TOKEN } from './llm-client.interface';
 import { OpenAiCompatibleLlmClient } from './openai-compatible-llm.client';
 import { OpenAiCompatibleSttClient } from './openai-compatible-stt.client';
 import { PracticeEvaluatorService } from './practice-evaluator.service';
-import { PracticeSetGeneratorService } from './practice-set-generator.service';
 import { ReviewPromptGeneratorService } from './review-prompt-generator.service';
 import { ScenarioPlanGeneratorService } from './scenario-plan-generator.service';
 import { STT_CLIENT_TOKEN } from './stt-client.interface';
@@ -17,7 +16,6 @@ import { STT_CLIENT_TOKEN } from './stt-client.interface';
     AiQuotaService,
     ScenarioPlanGeneratorService,
     LessonMaterialGeneratorService,
-    PracticeSetGeneratorService,
     PracticeEvaluatorService,
     ConversationCoachService,
     ReviewPromptGeneratorService,
@@ -36,7 +34,6 @@ import { STT_CLIENT_TOKEN } from './stt-client.interface';
     AiQuotaService,
     ScenarioPlanGeneratorService,
     LessonMaterialGeneratorService,
-    PracticeSetGeneratorService,
     PracticeEvaluatorService,
     ConversationCoachService,
     ReviewPromptGeneratorService,
