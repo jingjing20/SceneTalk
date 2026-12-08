@@ -22,8 +22,10 @@ import {
   SttProviderError,
 } from '../../ai/ai-errors';
 import { ConversationCoachService } from '../../ai/conversation-coach.service';
+import { ConversationEvaluationService } from './conversation-evaluation.service';
 import { MAX_AUDIO_BYTES } from './conversation.dto';
 import { ConversationService } from './conversation.service';
+import { ScenarioExamService } from './scenario-exam.service';
 
 const USER_A = '11111111-1111-4111-8111-111111111111';
 const USER_B = '22222222-2222-4222-8222-222222222222';
@@ -169,11 +171,24 @@ describe('ConversationService (I4)', () => {
       recomputeKnowledgeItem: jest.fn().mockResolvedValue(null),
     };
 
-    const service = new ConversationService(
+    const scenarioExam = new ScenarioExamService(
+      prisma,
+      aiQuota as any,
+      coach as any,
+    );
+    const evaluation = new ConversationEvaluationService(
       prisma,
       aiQuota as any,
       coach as any,
       masteryDerivation as any,
+    );
+
+    const service = new ConversationService(
+      prisma,
+      aiQuota as any,
+      coach as any,
+      scenarioExam,
+      evaluation,
       sttClient,
     );
 
@@ -487,11 +502,23 @@ describe('ConversationService (I4)', () => {
       }),
     };
     const realCoach = new ConversationCoachService(invalidLlm);
-    const service = new ConversationService(
+    const scenarioExam = new ScenarioExamService(
+      prisma,
+      aiQuota as any,
+      realCoach,
+    );
+    const evaluation = new ConversationEvaluationService(
       prisma,
       aiQuota as any,
       realCoach,
       masteryDerivation as any,
+    );
+    const service = new ConversationService(
+      prisma,
+      aiQuota as any,
+      realCoach,
+      scenarioExam,
+      evaluation,
       sttClient,
     );
 
