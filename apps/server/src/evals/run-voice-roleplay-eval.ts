@@ -1,12 +1,15 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { ConversationCoachService } from '../ai/conversation-coach.service';
+import { ScenarioExamTaskContext } from '../ai/conversation.prompt';
+import { ConversationMode } from '../ai/conversation.schema';
 import { OpenAiCompatibleLlmClient } from '../ai/openai-compatible-llm.client';
 import { getEnv } from '../config/env';
 
 interface RoleplayEvalCase {
   id: string;
   mode: 'reply' | 'eval';
+  sessionMode: ConversationMode;
   selfAssessedLevel: string;
   scenarioTitle: string;
   lessonTitle: string;
@@ -19,8 +22,14 @@ interface RoleplayEvalCase {
   maxTurns?: number;
   highestAssistanceLevel?: 'none' | 'hint' | 'full_reference';
   transcriptJson?: string;
+  scenarioTasksJson?: string;
+  knowledgeItemsJson?: string;
   expectedOutcome?: 'pass' | 'partial' | 'fail';
+  expectedChecklistPassed?: 'all' | 'some_failed';
+  expectedWrapUp?: boolean;
   mustContainKeyword?: string;
+  mustDemonstrateIds?: string[];
+  mustNotDemonstrateIds?: string[];
   notes?: string;
 }
 
@@ -51,9 +60,19 @@ function parseYamlCases(content: string): RoleplayEvalCase[] {
       record[key] = stripQuotes(rawVal);
     }
 
+    const parseCsv = (raw?: string): string[] | undefined =>
+      raw
+        ? raw
+            .split(',')
+            .map((part) => part.trim())
+            .filter(Boolean)
+        : undefined;
+
     return {
       id: record.id ?? 'unknown',
       mode: (record.mode as 'reply' | 'eval') || 'eval',
+      sessionMode:
+        (record.sessionMode as ConversationMode) || 'practice',
       selfAssessedLevel: record.selfAssessedLevel ?? 'beginner',
       scenarioTitle: record.scenarioTitle ?? '',
       lessonTitle: record.lessonTitle ?? '',
@@ -70,8 +89,20 @@ function parseYamlCases(content: string): RoleplayEvalCase[] {
         (record.highestAssistanceLevel as 'none' | 'hint' | 'full_reference') ||
         'none',
       transcriptJson: record.transcriptJson,
+      scenarioTasksJson: record.scenarioTasksJson,
+      knowledgeItemsJson: record.knowledgeItemsJson,
       expectedOutcome: record.expectedOutcome as 'pass' | 'partial' | 'fail' | undefined,
+      expectedChecklistPassed: record.expectedChecklistPassed as
+        | 'all'
+        | 'some_failed'
+        | undefined,
+      expectedWrapUp:
+        record.expectedWrapUp !== undefined
+          ? record.expectedWrapUp === 'true'
+          : undefined,
       mustContainKeyword: record.mustContainKeyword,
+      mustDemonstrateIds: parseCsv(record.mustDemonstrateIds),
+      mustNotDemonstrateIds: parseCsv(record.mustNotDemonstrateIds),
       notes: record.notes,
     };
   });
@@ -104,18 +135,23 @@ async function main(): Promise<void> {
   let passed = 0;
 
   for (const item of cases) {
-    lines.push(`## Case: \`${item.id}\` (${item.mode})`);
+    lines.push(`## Case: \`${item.id}\` (${item.mode} / ${item.sessionMode})`);
     if (item.notes) {
       lines.push(`- Notes: ${item.notes}`);
     }
 
     try {
+      const scenarioTasks = item.scenarioTasksJson
+        ? (JSON.parse(item.scenarioTasksJson) as ScenarioExamTaskContext[])
+        : undefined;
+
       if (item.mode === 'reply') {
         const history = JSON.parse(item.historyJson ?? '[]') as Array<{
           speaker: 'assistant' | 'user';
           textEn: string;
         }>;
         const result = await coach.generateReply({
+          mode: item.sessionMode,
           selfAssessedLevel: item.selfAssessedLevel,
           scenarioTitle: item.scenarioTitle,
           lessonTitle: item.lessonTitle,
@@ -123,6 +159,7 @@ async function main(): Promise<void> {
           goalDescription: item.goalDescription,
           successCriteria: item.successCriteria,
           expressions: [],
+          scenarioTasks,
           history,
           latestUserUtterance: item.latestUserUtterance ?? '',
           nextUserTurnNumber: item.nextUserTurnNumber ?? 1,
@@ -135,6 +172,14 @@ async function main(): Promise<void> {
         }
         if (result.nextTurnAssist.hintPattern === result.nextTurnAssist.fullReferenceEn) {
           failures.push('hintPattern verbatim copied fullReferenceEn');
+        }
+        if (
+          item.expectedWrapUp !== undefined &&
+          result.shouldWrapUp !== item.expectedWrapUp
+        ) {
+          failures.push(
+            `Expected shouldWrapUp=${item.expectedWrapUp}, got ${result.shouldWrapUp}`,
+          );
         }
 
         const ok = failures.length === 0;
@@ -156,7 +201,15 @@ async function main(): Promise<void> {
           speaker: 'assistant' | 'user';
           textEn: string;
         }>;
+        const knowledgeItems = item.knowledgeItemsJson
+          ? (JSON.parse(item.knowledgeItemsJson) as Array<{
+              id: string;
+              expression: string;
+              meaningZh: string;
+            }>)
+          : [];
         const result = await coach.evaluateSession({
+          mode: item.sessionMode,
           selfAssessedLevel: item.selfAssessedLevel,
           scenarioTitle: item.scenarioTitle,
           lessonTitle: item.lessonTitle,
@@ -164,7 +217,8 @@ async function main(): Promise<void> {
           goalDescription: item.goalDescription,
           successCriteria: item.successCriteria,
           highestAssistanceLevel: item.highestAssistanceLevel ?? 'none',
-          knowledgeItems: [],
+          scenarioTasks,
+          knowledgeItems,
           transcript,
         });
 
@@ -173,6 +227,39 @@ async function main(): Promise<void> {
           failures.push(
             `Expected outcome=${item.expectedOutcome}, got ${result.outcome}`,
           );
+        }
+        if (item.expectedChecklistPassed === 'all') {
+          if (
+            result.checklist.length === 0 ||
+            result.checklist.some((entry) => !entry.passed)
+          ) {
+            failures.push('Expected all checklist items to pass');
+          }
+        } else if (item.expectedChecklistPassed === 'some_failed') {
+          if (
+            result.checklist.length === 0 ||
+            !result.checklist.some((entry) => !entry.passed)
+          ) {
+            failures.push('Expected at least 1 checklist item to fail');
+          }
+        }
+        if (item.mustDemonstrateIds) {
+          for (const requiredId of item.mustDemonstrateIds) {
+            if (!result.demonstratedKnowledgeItemIds.includes(requiredId)) {
+              failures.push(
+                `Expected demonstratedKnowledgeItemIds to include "${requiredId}"`,
+              );
+            }
+          }
+        }
+        if (item.mustNotDemonstrateIds) {
+          for (const forbiddenId of item.mustNotDemonstrateIds) {
+            if (result.demonstratedKnowledgeItemIds.includes(forbiddenId)) {
+              failures.push(
+                `Forbidden knowledgeItemId "${forbiddenId}" appeared in demonstratedKnowledgeItemIds`,
+              );
+            }
+          }
         }
         if (item.mustContainKeyword) {
           const keyword = item.mustContainKeyword.toLowerCase();
@@ -207,6 +294,20 @@ async function main(): Promise<void> {
         if (failures.length > 0) lines.push(`- Failures: ${failures.join('; ')}`);
         lines.push(`- Overall Feedback: ${result.overallFeedback}`);
         lines.push(`- Strengths: ${result.strengths.join('；')}`);
+        if (result.checklist.length > 0) {
+          lines.push('- Checklist:');
+          for (const entry of result.checklist) {
+            const lessonSuffix = entry.lessonId ? ` [${entry.lessonId}]` : '';
+            lines.push(
+              `  - [${entry.passed ? 'PASS' : 'FAIL'}] ${entry.label}${lessonSuffix}: ${entry.evidenceZh}`,
+            );
+          }
+        }
+        if (knowledgeItems.length > 0) {
+          lines.push(
+            `- Demonstrated Knowledge IDs: \`${result.demonstratedKnowledgeItemIds.join(', ') || 'none'}\``,
+          );
+        }
         for (const corr of result.corrections) {
           lines.push(
             `  - [${corr.category}] \`${corr.originalSegment}\` -> \`${corr.suggestedSegment}\` (${corr.reasonZh})`,
