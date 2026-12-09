@@ -7,6 +7,7 @@ import { RedisModule } from './infra/redis/redis.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ConversationModule } from './modules/conversation/conversation.module';
 import { HealthModule } from './modules/health/health.module';
+import { KnowledgeModule } from './modules/knowledge/knowledge.module';
 import { LearningModule } from './modules/learning/learning.module';
 import { LearningWorkerModule } from './modules/learning/learning-worker.module';
 import { ProfileModule } from './modules/profile/profile.module';
@@ -28,6 +29,7 @@ export class AppModule {
             LearningModule,
             ConversationModule,
             ReviewModule,
+            KnowledgeModule,
             SpeechModule,
           ]
         : [];

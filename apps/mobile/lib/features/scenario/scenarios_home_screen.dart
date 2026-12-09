@@ -103,7 +103,7 @@ class ScenariosHomeScreen extends ConsumerWidget {
           children: [
             reviewSummaryAsync.when(
               data: (summary) => Padding(
-                padding: const EdgeInsets.only(bottom: 22),
+                padding: const EdgeInsets.only(bottom: 12),
                 child: _TodayReviewCard(
                   summary: summary,
                   onOpenReview: () async {
@@ -114,6 +114,21 @@ class ScenariosHomeScreen extends ConsumerWidget {
               ),
               loading: () => const SizedBox.shrink(),
               error: (_, _) => const SizedBox.shrink(),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 22),
+              child: _KnowledgeQuickEntryRow(
+                totalKnowledgeCount:
+                    reviewSummaryAsync.asData?.value.totalKnowledgeCount,
+                onOpenKnowledge: () async {
+                  await context.push('/knowledge?tab=items');
+                  ref.invalidate(reviewSummaryProvider);
+                },
+                onOpenErrors: () async {
+                  await context.push('/knowledge?tab=errors');
+                  ref.invalidate(reviewSummaryProvider);
+                },
+              ),
             ),
             const Text(
               '高频场景快速开始',
@@ -868,6 +883,124 @@ class _TodayReviewCard extends StatelessWidget {
                   }).toList(),
                 ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _KnowledgeQuickEntryRow extends StatelessWidget {
+  const _KnowledgeQuickEntryRow({
+    required this.totalKnowledgeCount,
+    required this.onOpenKnowledge,
+    required this.onOpenErrors,
+  });
+
+  final int? totalKnowledgeCount;
+  final VoidCallback onOpenKnowledge;
+  final VoidCallback onOpenErrors;
+
+  @override
+  Widget build(BuildContext context) {
+    final knowledgeSubtitle = totalKnowledgeCount != null && totalKnowledgeCount! > 0
+        ? '已沉淀 $totalKnowledgeCount 条表达'
+        : '查看已学表达与证据';
+
+    return Row(
+      children: [
+        Expanded(
+          child: _QuickEntryTile(
+            icon: Icons.menu_book_rounded,
+            iconBg: AppColors.brandPrimarySoft,
+            iconColor: AppColors.brandPrimary,
+            title: '个人知识库',
+            subtitle: knowledgeSubtitle,
+            onTap: onOpenKnowledge,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _QuickEntryTile(
+            icon: Icons.edit_note_rounded,
+            iconBg: AppColors.dangerBg,
+            iconColor: AppColors.dangerInk,
+            title: '错题本',
+            subtitle: '错因对照与语音复验',
+            onTap: onOpenErrors,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickEntryTile extends StatelessWidget {
+  const _QuickEntryTile({
+    required this.icon,
+    required this.iconBg,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconBg;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 19, color: iconColor),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
