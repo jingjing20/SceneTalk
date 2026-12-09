@@ -21,7 +21,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   static const _uuid = Uuid();
   static const _maxRecordSeconds = 60;
 
-  final TtsService _tts = TtsService();
+  late final TtsService _tts = TtsService(dio: ref.read(dioProvider));
   final VoiceRecorderService _recorder = VoiceRecorderService();
   final TextEditingController _answerController = TextEditingController();
 

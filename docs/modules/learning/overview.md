@@ -19,6 +19,7 @@ module: learning
 | 课程教材生成、TTS 播放与学习进度 | I2 | [lesson-material.md](features/lesson-material.md) |
 | 主动练习、语义纠错与作答证据落库 | I3 | [active-practice.md](features/active-practice.md) |
 | 教材跟读热身与每日复习语音化 | I6 | [shadowing-and-voice-review.md](features/shadowing-and-voice-review.md) |
+| 自然人声 TTS 与低延迟 STT 升级 | I7 | [natural-tts-and-fast-stt.md](features/natural-tts-and-fast-stt.md) |
 
 ## 3. 核心业务流程与数据归属
 

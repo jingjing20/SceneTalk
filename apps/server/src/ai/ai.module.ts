@@ -8,8 +8,10 @@ import { OpenAiCompatibleSttClient } from './openai-compatible-stt.client';
 import { PracticeEvaluatorService } from './practice-evaluator.service';
 import { ReviewPromptGeneratorService } from './review-prompt-generator.service';
 import { ScenarioPlanGeneratorService } from './scenario-plan-generator.service';
+import { SiliconFlowTtsClient } from './siliconflow-tts.client';
 import { SpeechTranscriptionService } from './speech-transcription.service';
 import { STT_CLIENT_TOKEN } from './stt-client.interface';
+import { TTS_CLIENT_TOKEN } from './tts-client.interface';
 
 @Global()
 @Module({
@@ -29,10 +31,15 @@ import { STT_CLIENT_TOKEN } from './stt-client.interface';
       provide: STT_CLIENT_TOKEN,
       useClass: OpenAiCompatibleSttClient,
     },
+    {
+      provide: TTS_CLIENT_TOKEN,
+      useClass: SiliconFlowTtsClient,
+    },
   ],
   exports: [
     LLM_CLIENT_TOKEN,
     STT_CLIENT_TOKEN,
+    TTS_CLIENT_TOKEN,
     AiQuotaService,
     ScenarioPlanGeneratorService,
     LessonMaterialGeneratorService,

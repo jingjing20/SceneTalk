@@ -13,7 +13,7 @@ slice: I4
     1. **语音陪练（`practice`）**：围绕单课 `CommunicationTask`，4–8 轮角色扮演，开放完整三档渐进辅助（`none` / `hint` / `full_reference`），用于无压力开口练习；
     2. **小节通关考（`lesson_exam`）**：围绕单课 `CommunicationTask` 的正式实战考核（最多 8 轮），**禁用完整参考表达（`full_reference`），整场最多允许使用 1 次关键词提示（`hint`）**，输出逐条验收清单（`checklist`）；确定性通过后直接判定该小节「已通关」；
     3. **场景综合大考（`scenario_exam`）**：当前路径所有未归档小节全部通过 `lesson_exam` 后解锁，串联整个场景所有核心沟通目标进行一场连续多阶段无参考语音实战（8–12 轮，整场同样最多允许 1 次关键词提示、禁用 `full_reference`），输出分小节目标的综合成绩单，确定性通过后判定整个场景「已通关」；
-  - 统一通过硅基流动（SiliconFlow `FunAudioLLM/SenseVoiceSmall`）执行忠实语音转写，并通过独立实测验证逐字忠实转写能力；
+  - 统一通过硅基流动（默认 `Qwen/Qwen3-ASR-1.7B`）执行低延迟忠实语音转写，并通过独立实测验证逐字忠实转写能力；
   - 对话结束（AI 判定任务达成、达到轮次上限或用户主动结束）后生成有依据的评估反馈，追加写入不可变的 `evidence_records`（`source_type = 'conversation'`）与 `error_records`，并将用户在对话中准确主动使用的本课/本场景知识点（`demonstratedKnowledgeItemIds`）沉淀为独立知识点证据，驱动 `MasteryState` 确定性更新与复习闭环。
 - **非目标**：
   - 不实现实时全双工语音流、打断播报或 WebSocket 音频传输（归属 V0.2）；
@@ -126,7 +126,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | `SILICONFLOW_STT_BASE_URL` | 硅基流动转写地址 | `https://api.siliconflow.cn/v1` |
 | `SILICONFLOW_API_KEY` | 硅基流动密钥 | 空 |
-| `SILICONFLOW_STT_MODEL` | 硅基流动转写模型 | `FunAudioLLM/SenseVoiceSmall` |
+| `SILICONFLOW_STT_MODEL` | 硅基流动转写模型 | `Qwen/Qwen3-ASR-1.7B` |
 
 服务和 `pnpm eval:stt-verbatim` 统一读取硅基流动转写配置。`SILICONFLOW_API_KEY` 为空时，语音转写返回 `502 STT_PROVIDER_ERROR`，文字兜底仍可用。密钥仅存服务端环境配置。
 

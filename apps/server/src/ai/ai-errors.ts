@@ -60,3 +60,21 @@ export class SttEmptyTranscriptError extends Error {
     this.name = 'SttEmptyTranscriptError';
   }
 }
+
+export class TtsTimeoutError extends Error {
+  readonly code = 'TTS_TIMEOUT';
+
+  constructor(message = 'TTS request timed out') {
+    super(message);
+    this.name = 'TtsTimeoutError';
+  }
+}
+
+export class TtsProviderError extends Error {
+  readonly code = 'TTS_PROVIDER_ERROR';
+
+  constructor(message = 'TTS provider request failed') {
+    super(message);
+    this.name = 'TtsProviderError';
+  }
+}

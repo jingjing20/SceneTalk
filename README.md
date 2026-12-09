@@ -77,8 +77,10 @@ flutter devices
 flutter run --release -d '<iPhone 设备 ID>' --dart-define-from-file=config/cloud.json
 ```
 
-### 语音转写配置与实测
+### 语音转写与自然人声配置
 
-服务端语音转写统一使用硅基流动，在 `.env` / `.env.production` 中填写 `SILICONFLOW_API_KEY`。可用 `SILICONFLOW_STT_MODEL` 指定模型，默认使用 `FunAudioLLM/SenseVoiceSmall`。
+服务端 STT 与 TTS 统一使用硅基流动，在 `.env` / `.env.production` 中填写 `SILICONFLOW_API_KEY` 即可生效：
+- 语音转写默认 `SILICONFLOW_STT_MODEL=Qwen/Qwen3-ASR-1.7B`；
+- 自然人声合成默认 `SILICONFLOW_TTS_MODEL=FunAudioLLM/CosyVoice2-0.5B`、`SILICONFLOW_TTS_VOICE=FunAudioLLM/CosyVoice2-0.5B:anna`（客户端自带本地缓存与系统 TTS 降级）。
 
-修改模型或验证转写质量时运行 `pnpm eval:stt-verbatim`（默认在 macOS 合成样本；也可通过 `STT_VERBATIM_AUDIO_DIR` 指定包含各样例 `<id>.m4a` 的目录在 Linux 或容器里执行）。契约见 [I4 转写契约](docs/modules/conversation/features/voice-roleplay.md#能力-a语音转写stt-verbatim-adapter)。
+修改转写模型或验证转写质量时运行 `pnpm eval:stt-verbatim`（默认在 macOS 合成样本；也可通过 `STT_VERBATIM_AUDIO_DIR` 指定包含各样例 `<id>.m4a` 的目录在 Linux 或容器里执行）。契约见 [I4 转写契约](docs/modules/conversation/features/voice-roleplay.md#能力-a语音转写stt-verbatim-adapter) 与 [I7 语音体验 Spec](docs/modules/learning/features/natural-tts-and-fast-stt.md)。
