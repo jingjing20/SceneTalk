@@ -3,6 +3,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -20,7 +21,13 @@ import { AiInvalidOutputError, AiTimeoutError } from '../../ai/ai-errors';
 import { AiQuotaService } from '../../ai/ai-quota.service';
 import { PracticeEvaluatorService } from '../../ai/practice-evaluator.service';
 import { ReviewPromptGeneratorService } from '../../ai/review-prompt-generator.service';
+import {
+  SpeechTranscriptionResponse,
+  SpeechTranscriptionService,
+  UploadedAudioFile,
+} from '../../ai/speech-transcription.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { RedisService } from '../../infra/redis/redis.service';
 import { MasteryDerivationService } from './mastery-derivation.service';
 import {
   classifyReviewPriority,
@@ -29,6 +36,16 @@ import {
 import { submitReviewAttemptSchema } from './review.dto';
 
 const uuidSchema = z.string().uuid();
+const REVIEW_PROMPT_CACHE_TTL_SECONDS = 60 * 60 * 24;
+
+interface CachedReviewPromptPayload {
+  itemType: PracticeItemType;
+  promptZh: string;
+  partnerLineEn: string | null;
+  hintKeywords: string[];
+  hintPattern: string;
+  referenceAnswerEn: string;
+}
 
 export interface ReviewCorrectionDto {
   category: ErrorCategory;
@@ -121,12 +138,16 @@ interface StoredReviewFeedbackJson {
 
 @Injectable()
 export class ReviewService {
+  private readonly logger = new Logger(ReviewService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly aiQuota: AiQuotaService,
     private readonly promptGenerator: ReviewPromptGeneratorService,
     private readonly evaluator: PracticeEvaluatorService,
     private readonly masteryDerivation: MasteryDerivationService,
+    private readonly speechTranscription: SpeechTranscriptionService,
+    private readonly redis: RedisService,
   ) {}
 
   async getReviewSummary(userId: string): Promise<ReviewSummaryResponse> {
@@ -223,6 +244,22 @@ export class ReviewService {
       });
     }
 
+    const cached = await this.getCachedReviewPrompt(userId, item.id);
+    if (cached) {
+      return {
+        knowledgeItemId: item.id,
+        expression: item.expression,
+        meaningZh: item.meaningZh,
+        masteryState: item.masteryState,
+        itemType: cached.itemType,
+        promptZh: cached.promptZh,
+        partnerLineEn: cached.partnerLineEn,
+        hintKeywords: cached.hintKeywords,
+        hintPattern: cached.hintPattern,
+        referenceAnswerEn: cached.referenceAnswerEn,
+      };
+    }
+
     await this.aiQuota.assertAndConsume();
 
     const latestErr = item.errorRecords[0] ?? null;
@@ -249,17 +286,23 @@ export class ReviewService {
       throw this.mapAiError(error);
     }
 
-    return {
-      knowledgeItemId: item.id,
-      expression: item.expression,
-      meaningZh: item.meaningZh,
-      masteryState: item.masteryState,
+    const promptPayload: CachedReviewPromptPayload = {
       itemType: generated.itemType as PracticeItemType,
       promptZh: generated.promptZh,
       partnerLineEn: generated.partnerLineEn,
       hintKeywords: generated.hintKeywords,
       hintPattern: generated.hintPattern,
       referenceAnswerEn: generated.referenceAnswerEn,
+    };
+
+    await this.setCachedReviewPrompt(userId, item.id, promptPayload);
+
+    return {
+      knowledgeItemId: item.id,
+      expression: item.expression,
+      meaningZh: item.meaningZh,
+      masteryState: item.masteryState,
+      ...promptPayload,
     };
   }
 
@@ -435,6 +478,8 @@ export class ReviewService {
         };
       },
     );
+
+    await this.clearCachedReviewPrompt(userId, item.id);
 
     return {
       evidenceId: evidence.id,
@@ -612,6 +657,28 @@ export class ReviewService {
     };
   }
 
+  async transcribeReviewAudio(
+    userId: string,
+    knowledgeItemId: string,
+    file: UploadedAudioFile | undefined,
+  ): Promise<SpeechTranscriptionResponse> {
+    this.assertUuidOrNotFound(knowledgeItemId);
+
+    const item = await this.prisma.knowledgeItem.findFirst({
+      where: { id: knowledgeItemId, userId },
+      select: { id: true },
+    });
+
+    if (!item) {
+      throw new NotFoundException({
+        code: 'NOT_FOUND',
+        message: 'Knowledge item not found',
+      });
+    }
+
+    return this.speechTranscription.transcribeUploadedAudio(file);
+  }
+
   private mapAiError(error: unknown): HttpException {
     if (error instanceof AiTimeoutError) {
       return new HttpException(
@@ -629,6 +696,96 @@ export class ReviewService {
       { code: 'AI_PROVIDER_ERROR', message: 'AI 复习服务暂时不可用，请重试' },
       HttpStatus.BAD_GATEWAY,
     );
+  }
+
+  private reviewPromptCacheKey(userId: string, knowledgeItemId: string): string {
+    return `scenetalk:review:prompt:${userId}:${knowledgeItemId}`;
+  }
+
+  private async getCachedReviewPrompt(
+    userId: string,
+    knowledgeItemId: string,
+  ): Promise<CachedReviewPromptPayload | null> {
+    try {
+      const client = this.redis.getClient();
+      if (client.status === 'wait') {
+        await client.connect();
+      }
+      const raw = await client.get(
+        this.reviewPromptCacheKey(userId, knowledgeItemId),
+      );
+      if (!raw) {
+        return null;
+      }
+      const parsed = JSON.parse(raw) as Partial<CachedReviewPromptPayload>;
+      if (
+        !parsed ||
+        typeof parsed.promptZh !== 'string' ||
+        typeof parsed.referenceAnswerEn !== 'string' ||
+        !Array.isArray(parsed.hintKeywords) ||
+        typeof parsed.hintPattern !== 'string' ||
+        (parsed.itemType !== PracticeItemType.speaking_recall &&
+          parsed.itemType !== PracticeItemType.listening_response)
+      ) {
+        return null;
+      }
+      return {
+        itemType: parsed.itemType,
+        promptZh: parsed.promptZh,
+        partnerLineEn:
+          typeof parsed.partnerLineEn === 'string' ? parsed.partnerLineEn : null,
+        hintKeywords: parsed.hintKeywords.filter(
+          (item): item is string => typeof item === 'string',
+        ),
+        hintPattern: parsed.hintPattern,
+        referenceAnswerEn: parsed.referenceAnswerEn,
+      };
+    } catch (error) {
+      this.logger.warn(
+        `Failed to read review prompt cache: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+      return null;
+    }
+  }
+
+  private async setCachedReviewPrompt(
+    userId: string,
+    knowledgeItemId: string,
+    payload: CachedReviewPromptPayload,
+  ): Promise<void> {
+    try {
+      const client = this.redis.getClient();
+      if (client.status === 'wait') {
+        await client.connect();
+      }
+      await client.set(
+        this.reviewPromptCacheKey(userId, knowledgeItemId),
+        JSON.stringify(payload),
+        'EX',
+        REVIEW_PROMPT_CACHE_TTL_SECONDS,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Failed to write review prompt cache: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+    }
+  }
+
+  private async clearCachedReviewPrompt(
+    userId: string,
+    knowledgeItemId: string,
+  ): Promise<void> {
+    try {
+      const client = this.redis.getClient();
+      if (client.status === 'wait') {
+        await client.connect();
+      }
+      await client.del(this.reviewPromptCacheKey(userId, knowledgeItemId));
+    } catch (error) {
+      this.logger.warn(
+        `Failed to clear review prompt cache: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+    }
   }
 
   private assertUuidOrNotFound(id: string): void {

@@ -6,8 +6,16 @@ import {
   HttpStatus,
   Param,
   Post,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  AUDIO_UPLOAD_MULTER_LIMIT_BYTES,
+  SpeechTranscriptionResponse,
+  UploadedAudioFile,
+} from '../../ai/speech-transcription.service';
 import { AuthUser } from '../auth/auth.service';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -41,6 +49,25 @@ export class ReviewController {
     @Param('knowledgeItemId') knowledgeItemId: string,
   ): Promise<ReviewPromptResponse> {
     return this.reviewService.generateReviewPrompt(user.userId, knowledgeItemId);
+  }
+
+  @Post('items/:knowledgeItemId/transcribe')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FileInterceptor('audio', {
+      limits: { fileSize: AUDIO_UPLOAD_MULTER_LIMIT_BYTES },
+    }),
+  )
+  transcribeAudio(
+    @CurrentUser() user: AuthUser,
+    @Param('knowledgeItemId') knowledgeItemId: string,
+    @UploadedFile() file: UploadedAudioFile | undefined,
+  ): Promise<SpeechTranscriptionResponse> {
+    return this.reviewService.transcribeReviewAudio(
+      user.userId,
+      knowledgeItemId,
+      file,
+    );
   }
 
   @Post('items/:knowledgeItemId/attempts')

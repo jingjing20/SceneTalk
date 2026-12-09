@@ -45,6 +45,32 @@ class ReviewRepository {
     }
   }
 
+  Future<String> transcribeAudio({
+    required String knowledgeItemId,
+    required String filePath,
+  }) async {
+    try {
+      final formData = FormData.fromMap({
+        'audio': await MultipartFile.fromFile(
+          filePath,
+          filename: 'review.m4a',
+        ),
+      });
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/review/items/$knowledgeItemId/transcribe',
+        data: formData,
+        options: Options(
+          contentType: Headers.multipartFormDataContentType,
+          sendTimeout: const Duration(seconds: 25),
+          receiveTimeout: const Duration(seconds: 25),
+        ),
+      );
+      return response.data?['transcript']?.toString() ?? '';
+    } catch (error) {
+      throw parseApiError(error);
+    }
+  }
+
   Future<ReviewAttemptData> submitAttempt({
     required String knowledgeItemId,
     required String itemType,

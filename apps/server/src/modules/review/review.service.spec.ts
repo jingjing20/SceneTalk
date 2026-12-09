@@ -6,6 +6,7 @@ import {
   KnowledgeMasteryState,
   KnowledgeUsageSlot,
 } from '@prisma/client';
+import { SpeechTranscriptionService } from '../../ai/speech-transcription.service';
 import { ReviewService } from './review.service';
 
 const USER_A = '11111111-1111-4111-8111-111111111111';
@@ -43,6 +44,25 @@ describe('ReviewService (I5)', () => {
       recomputeKnowledgeItem: jest.fn(),
       syncUntrackedItemsForUser: jest.fn().mockResolvedValue(undefined),
     };
+    const sttClient = { transcribe: jest.fn() };
+    const speechTranscription = new SpeechTranscriptionService(
+      aiQuota as any,
+      sttClient,
+    );
+    const cacheStore = new Map<string, string>();
+    const redisClient = {
+      status: 'ready',
+      connect: jest.fn().mockResolvedValue(undefined),
+      get: jest.fn(async (key: string) => cacheStore.get(key) ?? null),
+      set: jest.fn(async (key: string, value: string) => {
+        cacheStore.set(key, value);
+        return 'OK';
+      }),
+      del: jest.fn(async (key: string) => (cacheStore.delete(key) ? 1 : 0)),
+    };
+    const redis = {
+      getClient: () => redisClient,
+    };
 
     const service = new ReviewService(
       prisma,
@@ -50,6 +70,8 @@ describe('ReviewService (I5)', () => {
       promptGenerator as any,
       evaluator as any,
       masteryDerivation as any,
+      speechTranscription,
+      redis as any,
     );
 
     return {
@@ -58,6 +80,9 @@ describe('ReviewService (I5)', () => {
       promptGenerator,
       evaluator,
       masteryDerivation,
+      sttClient,
+      redisClient,
+      cacheStore,
       service,
     };
   };
@@ -272,5 +297,130 @@ describe('ReviewService (I5)', () => {
         idempotencyKey: IDEM_1,
       }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('I6 transcribes review voice audio with user ownership check and zero DB writes', async () => {
+    const { prisma, sttClient, service } = createDeps();
+    const validAudio = {
+      buffer: Buffer.from('fake-m4a'),
+      originalname: 'review.m4a',
+      mimetype: 'audio/mp4',
+      size: 8,
+    };
+
+    prisma.knowledgeItem.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      service.transcribeReviewAudio(USER_B, K_ID, validAudio),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(sttClient.transcribe).not.toHaveBeenCalled();
+
+    prisma.knowledgeItem.findFirst.mockResolvedValueOnce({ id: K_ID });
+    sttClient.transcribe.mockResolvedValueOnce({
+      transcript: 'Here is my passport.',
+      durationMs: 1200,
+      model: 'FunAudioLLM/SenseVoiceSmall',
+    });
+
+    const result = await service.transcribeReviewAudio(USER_A, K_ID, validAudio);
+    expect(result).toEqual({
+      transcript: 'Here is my passport.',
+      durationMs: 1200,
+      model: 'FunAudioLLM/SenseVoiceSmall',
+    });
+    expect(prisma.evidenceRecord.create).not.toHaveBeenCalled();
+  });
+
+  it('reuses cached review prompt until an attempt is submitted, then invalidates cache', async () => {
+    const {
+      prisma,
+      aiQuota,
+      promptGenerator,
+      evaluator,
+      masteryDerivation,
+      service,
+    } = createDeps();
+    const now = new Date('2026-12-09T07:00:00.000Z');
+    const knowledgeFixture = {
+      id: K_ID,
+      userId: USER_A,
+      expression: 'Here is my passport.',
+      usageSlot: KnowledgeUsageSlot.sentence,
+      meaningZh: '这是我的护照。',
+      usageNote: '递交证件常用表达',
+      exampleEn: 'Here is my passport.',
+      masteryState: KnowledgeMasteryState.assisted,
+      nextReviewAt: now,
+      user: { profile: { selfAssessedLevel: 'beginner' } },
+      lessonLinks: [
+        {
+          lesson: {
+            id: 'lesson-1',
+            title: '入境审查',
+            communicationTask: { id: 'task-1', goalDescription: '出示护照' },
+          },
+        },
+      ],
+      errorRecords: [],
+    };
+    prisma.knowledgeItem.findFirst.mockResolvedValue(knowledgeFixture);
+    promptGenerator.generate
+      .mockResolvedValueOnce({
+        itemType: 'speaking_recall',
+        promptZh: '在酒店前台办理入住时递上你的护照。',
+        partnerLineEn: null,
+        hintKeywords: ['here is', 'passport'],
+        hintPattern: 'Here is my ...',
+        referenceAnswerEn: 'Here is my passport.',
+      })
+      .mockResolvedValueOnce({
+        itemType: 'listening_response',
+        promptZh: '租车柜台请出示护照，自然递给对方。',
+        partnerLineEn: 'Could I see your passport, please?',
+        hintKeywords: ['sure', 'passport'],
+        hintPattern: 'Sure, here is ...',
+        referenceAnswerEn: 'Sure, here is my passport.',
+      });
+
+    const first = await service.generateReviewPrompt(USER_A, K_ID);
+    const second = await service.generateReviewPrompt(USER_A, K_ID);
+
+    expect(first.promptZh).toBe('在酒店前台办理入住时递上你的护照。');
+    expect(second.promptZh).toBe(first.promptZh);
+    expect(promptGenerator.generate).toHaveBeenCalledTimes(1);
+    expect(aiQuota.assertAndConsume).toHaveBeenCalledTimes(1);
+
+    prisma.evidenceRecord.findUnique.mockResolvedValueOnce(null);
+    evaluator.evaluate.mockResolvedValueOnce({
+      outcome: 'pass',
+      overallFeedback: '表达自然准确！',
+      naturalRewrite: 'Here is my passport.',
+      corrections: [],
+    });
+    prisma.evidenceRecord.create.mockResolvedValueOnce({
+      id: 'ev-after-cache',
+      outcome: EvidenceOutcome.pass,
+      assistanceLevel: AssistanceLevel.none,
+      userAnswer: 'Here is my passport.',
+      createdAt: now,
+    });
+    prisma.evidenceRecord.update.mockResolvedValueOnce({});
+    masteryDerivation.recomputeKnowledgeItem.mockResolvedValueOnce({
+      previousMasteryState: KnowledgeMasteryState.assisted,
+      newMasteryState: KnowledgeMasteryState.independent,
+      nextReviewAt: now,
+    });
+
+    await service.submitReviewAttempt(USER_A, K_ID, {
+      itemType: 'speaking_recall',
+      promptZh: first.promptZh,
+      referenceAnswerEn: first.referenceAnswerEn,
+      userAnswer: 'Here is my passport.',
+      assistanceLevel: 'none',
+      idempotencyKey: IDEM_1,
+    });
+
+    const third = await service.generateReviewPrompt(USER_A, K_ID);
+    expect(third.promptZh).toBe('租车柜台请出示护照，自然递给对方。');
+    expect(promptGenerator.generate).toHaveBeenCalledTimes(2);
   });
 });

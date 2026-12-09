@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
+import '../conversation/voice_recorder_service.dart';
 import '../learning/tts_service.dart';
 import 'review_models.dart';
 import 'review_repository.dart';
+import 'widgets/review_answer_dock.dart';
 
 class ReviewQueueScreen extends ConsumerStatefulWidget {
   const ReviewQueueScreen({super.key});
@@ -17,8 +19,10 @@ class ReviewQueueScreen extends ConsumerStatefulWidget {
 
 class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   static const _uuid = Uuid();
+  static const _maxRecordSeconds = 60;
 
   final TtsService _tts = TtsService();
+  final VoiceRecorderService _recorder = VoiceRecorderService();
   final TextEditingController _answerController = TextEditingController();
 
   ReviewQueueData? _queue;
@@ -35,12 +39,22 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   bool _submitting = false;
   String? _practiceError;
 
+  bool _textInputMode = false;
+  bool _isRecording = false;
+  bool _transcribing = false;
+  int _recordSeconds = 0;
+  Timer? _recordTimer;
+  String? _pendingAudioPath;
+  String? _pendingTranscript;
+  String? _pendingAttemptIdempotencyKey;
+
   String _assistanceLevel = 'none';
   bool _showHint = false;
   bool _showReference = false;
   bool _revealPartnerLine = false;
   String? _speakingKey;
   SpeechSpeed _speechSpeed = SpeechSpeed.normal;
+  int _promptRequestSeq = 0;
 
   bool get _inPracticeMode => _sessionItems.isNotEmpty;
 
@@ -52,7 +66,11 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
 
   @override
   void dispose() {
+    _promptRequestSeq += 1;
+    _recordTimer?.cancel();
     _tts.dispose();
+    _recorder.deleteTempFile(_pendingAudioPath);
+    _recorder.dispose();
     _answerController.dispose();
     super.dispose();
   }
@@ -87,12 +105,29 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
     await _loadPromptForCurrentItem();
   }
 
+  void _resetVoiceInputState() {
+    _recordTimer?.cancel();
+    if (_isRecording) {
+      unawaited(_recorder.cancelRecording());
+    }
+    unawaited(_recorder.deleteTempFile(_pendingAudioPath));
+    _isRecording = false;
+    _transcribing = false;
+    _recordSeconds = 0;
+    _pendingAudioPath = null;
+    _pendingTranscript = null;
+    _pendingAttemptIdempotencyKey = null;
+  }
+
   Future<void> _loadPromptForCurrentItem() async {
     if (_sessionIndex >= _sessionItems.length) return;
     final target = _sessionItems[_sessionIndex];
+    final requestSeq = ++_promptRequestSeq;
 
     await _tts.stop();
+    if (!mounted || !_inPracticeMode || requestSeq != _promptRequestSeq) return;
     setState(() {
+      _resetVoiceInputState();
       _loadingPrompt = true;
       _currentPrompt = null;
       _currentResult = null;
@@ -109,7 +144,9 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
       final prompt = await ref
           .read(reviewRepositoryProvider)
           .generatePrompt(target.knowledgeItemId);
-      if (!mounted) return;
+      if (!mounted || !_inPracticeMode || requestSeq != _promptRequestSeq) {
+        return;
+      }
       setState(() {
         _currentPrompt = prompt;
         _loadingPrompt = false;
@@ -120,7 +157,9 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
         unawaited(_speakLine('partner', prompt.partnerLineEn!));
       }
     } on ApiFailure catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_inPracticeMode || requestSeq != _promptRequestSeq) {
+        return;
+      }
       setState(() {
         _loadingPrompt = false;
         _practiceError = error.message;
@@ -128,11 +167,141 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
     }
   }
 
-  Future<void> _submitReviewAnswer() async {
+  Future<void> _toggleRecording() async {
+    if (_transcribing || _submitting || _currentPrompt == null) return;
+    if (_isRecording) {
+      await _stopRecordingAndTranscribe();
+      return;
+    }
+
+    await _tts.stop();
+    if (!mounted) return;
+    setState(() {
+      _speakingKey = null;
+      _practiceError = null;
+    });
+
+    final permitted = await _recorder.hasPermission();
+    if (!mounted) return;
+    if (!permitted) {
+      setState(() => _practiceError = '需要麦克风权限才能语音作答，或点击右侧键盘图标使用文字输入。');
+      return;
+    }
+
+    await _recorder.deleteTempFile(_pendingAudioPath);
+    _pendingAudioPath = null;
+
+    try {
+      await _recorder.startRecording();
+      if (!mounted) return;
+      _recordTimer?.cancel();
+      setState(() {
+        _isRecording = true;
+        _recordSeconds = 0;
+      });
+      _recordTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        final next = _recordSeconds + 1;
+        setState(() => _recordSeconds = next);
+        if (next >= _maxRecordSeconds) {
+          timer.cancel();
+          _stopRecordingAndTranscribe();
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isRecording = false;
+        _practiceError = '启动录音失败，请重试或切换文字输入。';
+      });
+    }
+  }
+
+  Future<void> _stopRecordingAndTranscribe() async {
+    _recordTimer?.cancel();
+    String? path;
+    try {
+      path = await _recorder.stopRecording();
+    } catch (_) {
+      path = null;
+    }
+    if (!mounted) return;
+    setState(() => _isRecording = false);
+
+    if (path == null || path.isEmpty) {
+      setState(() => _practiceError = '录音时间过短，请重录。');
+      return;
+    }
+
+    _pendingAudioPath = path;
+    await _transcribePendingAudio();
+  }
+
+  Future<void> _transcribePendingAudio() async {
+    final path = _pendingAudioPath;
+    final prompt = _currentPrompt;
+    if (path == null || prompt == null || _transcribing) return;
+
+    setState(() {
+      _transcribing = true;
+      _practiceError = null;
+    });
+
+    try {
+      final transcript = await ref.read(reviewRepositoryProvider).transcribeAudio(
+            knowledgeItemId: prompt.knowledgeItemId,
+            filePath: path,
+          );
+      await _recorder.deleteTempFile(path);
+      _pendingAudioPath = null;
+      if (!mounted) return;
+      setState(() {
+        _transcribing = false;
+        _pendingTranscript = transcript;
+        _pendingAttemptIdempotencyKey = _uuid.v4();
+      });
+    } on ApiFailure catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _transcribing = false;
+        _practiceError = error.message;
+      });
+    }
+  }
+
+  void _discardPendingTranscript() {
+    setState(() {
+      _pendingTranscript = null;
+      _pendingAttemptIdempotencyKey = null;
+      _practiceError = null;
+    });
+  }
+
+  Future<void> _submitVoiceAnswer() async {
+    final transcript = _pendingTranscript?.trim() ?? '';
+    await _submitReviewAnswer(
+      answer: transcript,
+      idempotencyKey: _pendingAttemptIdempotencyKey ?? _uuid.v4(),
+    );
+  }
+
+  Future<void> _submitTextAnswer() async {
+    await _submitReviewAnswer(
+      answer: _answerController.text.trim(),
+      idempotencyKey: _pendingAttemptIdempotencyKey ??= _uuid.v4(),
+    );
+  }
+
+  Future<void> _submitReviewAnswer({
+    required String answer,
+    required String idempotencyKey,
+  }) async {
     final prompt = _currentPrompt;
     if (prompt == null || _submitting) return;
 
-    final answer = _answerController.text.trim();
     if (answer.length < 2) {
       setState(() => _practiceError = '请输入至少 2 个字符的英文表达后再提交。');
       return;
@@ -154,12 +323,14 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
             referenceAnswerEn: prompt.referenceAnswerEn,
             userAnswer: answer,
             assistanceLevel: _assistanceLevel,
-            idempotencyKey: _uuid.v4(),
+            idempotencyKey: idempotencyKey,
           );
       if (!mounted) return;
       setState(() {
         _currentResult = result;
         _submitting = false;
+        _pendingTranscript = null;
+        _pendingAttemptIdempotencyKey = null;
       });
       ref.invalidate(reviewSummaryProvider);
     } on ApiFailure catch (error) {
@@ -173,6 +344,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
 
   void _retryCurrentItem() {
     setState(() {
+      _resetVoiceInputState();
       _currentResult = null;
       _practiceError = null;
       _assistanceLevel = 'none';
@@ -192,13 +364,17 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   }
 
   Future<void> _exitPracticeMode() async {
+    _promptRequestSeq += 1;
     await _tts.stop();
+    if (!mounted) return;
     setState(() {
+      _resetVoiceInputState();
       _sessionItems = const [];
       _sessionIndex = 0;
       _currentPrompt = null;
       _currentResult = null;
       _practiceError = null;
+      _loadingPrompt = false;
       _speakingKey = null;
     });
     ref.invalidate(reviewSummaryProvider);
@@ -836,35 +1012,26 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
             ),
           ],
           const SizedBox(height: 12),
-          TextField(
-            controller: _answerController,
-            enabled: !_submitting,
-            minLines: 2,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              hintText: '输入你的英文表达（语义自然达意即可）',
-            ),
-          ),
-          if (_practiceError != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              _practiceError!,
-              style: const TextStyle(fontSize: 13, color: AppColors.dangerInk),
-            ),
-          ],
-          const SizedBox(height: 14),
-          FilledButton(
-            onPressed: _submitting ? null : _submitReviewAnswer,
-            child: _submitting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Text('提交复验'),
+          ReviewAnswerDock(
+            textInputMode: _textInputMode,
+            isRecording: _isRecording,
+            recordSeconds: _recordSeconds,
+            transcribing: _transcribing,
+            submitting: _submitting,
+            pendingTranscript: _pendingTranscript,
+            canRetryStt: _pendingAudioPath != null && !_transcribing,
+            errorMessage: _practiceError,
+            answerController: _answerController,
+            onToggleRecording: _toggleRecording,
+            onRetryStt: _transcribePendingAudio,
+            onDiscardTranscript: _discardPendingTranscript,
+            onSubmitVoice: _submitVoiceAnswer,
+            onSubmitText: _submitTextAnswer,
+            onSetTextInputMode: (enabled) => setState(() {
+              _textInputMode = enabled;
+              _practiceError = null;
+              _pendingAttemptIdempotencyKey = null;
+            }),
           ),
         ] else ...[
           _buildFeedbackSection(result),

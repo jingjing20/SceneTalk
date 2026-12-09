@@ -67,8 +67,9 @@ slice: I5
   同优先级内按 `next_review_at asc, updated_at asc` 排序。
 - **CommunicationTask 达成态确定性派生**：
   - 基于该任务 `source_type = 'conversation'` 历史证据：`pass && assistanceLevel === 'none'` -> `independent`；存在 `pass`（带提示）或 `partial` -> `assisted`；仅 `fail` -> `needs_retry`；无记录 -> `not_practiced`。
-- **历史数据自动回填与幂等**：
+- **历史数据自动回填、出题缓存与幂等**：
   - 首次查询复习摘要/队列时，若检测到当前用户存在历史 `evidence_records` 但对应 `knowledge_items.last_reviewed_at` 为空，自动执行一次确定性重算回填，保证已验收的 I3/I4 数据立即可见；
+  - `POST /api/v1/review/items/:knowledgeItemId/prompt` 按 `(user_id, knowledge_item_id)` 在 Redis 缓存未作答的当前题目（TTL 24 小时）：用户在提交作答前退出重进或返回列表重开，直接复用缓存题目，不重复调用模型、不重复扣配额；提交一次有效复验（`POST /attempts`）后立即失效该缓存，确保下次复验生成新的变化微情境；
   - 同一 `(user_id, knowledge_item_id, source_type, idempotency_key)` 重复提交复习作答直接返回已落库结果，不重复调模型、不重复落库。
 
 ## 4. 状态流转与异常处理
@@ -104,7 +105,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | `GET /api/v1/review/summary` | 获取首页复习聚合卡片数据 | 响应 `200`：`{ dueCount, recentErrorCount, assistedCount, independentCount, retainedCount, totalKnowledgeCount, topDueItems: [{ knowledgeItemId, expression, meaningZh, masteryState, priorityReason }] }` |
 | `GET /api/v1/review/queue` | 获取按优先级排序的待复习列表与已掌握可复验列表 | 响应 `200`：`{ stats: { dueCount, assistedCount, independentCount, retainedCount }, dueItems: ReviewQueueItemDto[], masteredItems: ReviewQueueItemDto[] }` |
-| `POST /api/v1/review/items/:knowledgeItemId/prompt` | 为单条知识点生成变化语境复习题 | 请求：`{}`；响应 `200`：`{ knowledgeItemId, expression, masteryState, itemType, promptZh, partnerLineEn, hintKeywords, hintPattern, referenceAnswerEn }` |
+| `POST /api/v1/review/items/:knowledgeItemId/prompt` | 获取或生成单条知识点的变化语境复习题（未作答前复用 24h Redis 缓存，提交复验后自动失效） | 请求：`{}`；响应 `200`：`{ knowledgeItemId, expression, meaningZh, masteryState, itemType, promptZh, partnerLineEn, hintKeywords, hintPattern, referenceAnswerEn }` |
 | `POST /api/v1/review/items/:knowledgeItemId/attempts` | 提交复习作答、语义评测、写入 `Evidence` 并派生更新掌握度 | 请求：`{ itemType, promptZh, partnerLineEn?, referenceAnswerEn, userAnswer, assistanceLevel, idempotencyKey }`；响应 `201`：`{ evidenceId, outcome, assistanceLevel, userAnswer, overallFeedback, naturalRewrite, corrections, previousMasteryState, newMasteryState, nextReviewAt, createdAt }` |
 | `GET /api/v1/scenarios/:id`（增量扩展） | 课程列表项追加 `taskMastery` 只读字段 | 在现有 `lessons[]` 中增量返回 `taskMastery: "not_practiced" \| "needs_retry" \| "assisted" \| "independent"`，对已有调用方完全向后兼容 |
 

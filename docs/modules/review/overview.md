@@ -17,6 +17,7 @@ module: review
 | 功能 | 所属迭代 | 对应 Spec |
 | --- | --- | --- |
 | 掌握度确定性派生、待复习队列与首页聚合入口 | I5 | [mastery-and-review.md](features/mastery-and-review.md) |
+| 每日复习语音转写入口（复用公共转写服务） | I6 | [shadowing-and-voice-review.md](../learning/features/shadowing-and-voice-review.md) |
 
 ## 3. 核心业务流程与数据归属
 
