@@ -11,7 +11,9 @@ import 'review_repository.dart';
 import 'widgets/review_answer_dock.dart';
 
 class ReviewQueueScreen extends ConsumerStatefulWidget {
-  const ReviewQueueScreen({super.key});
+  const ReviewQueueScreen({super.key, this.initialKnowledgeItemId});
+
+  final String? initialKnowledgeItemId;
 
   @override
   ConsumerState<ReviewQueueScreen> createState() => _ReviewQueueScreenState();
@@ -21,7 +23,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   static const _uuid = Uuid();
   static const _maxRecordSeconds = 60;
 
-  late final TtsService _tts = TtsService(dio: ref.read(dioProvider));
+  late final TtsService _tts;
   final VoiceRecorderService _recorder = VoiceRecorderService();
   final TextEditingController _answerController = TextEditingController();
 
@@ -31,7 +33,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   bool _showMasteredSection = false;
 
   // Active review session state
-  List<ReviewQueueItemData> _sessionItems = const [];
+  List<String> _sessionItemIds = const [];
   int _sessionIndex = 0;
   ReviewPromptData? _currentPrompt;
   ReviewAttemptData? _currentResult;
@@ -56,12 +58,25 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   SpeechSpeed _speechSpeed = SpeechSpeed.normal;
   int _promptRequestSeq = 0;
 
-  bool get _inPracticeMode => _sessionItems.isNotEmpty;
+  bool get _inPracticeMode => _sessionItemIds.isNotEmpty;
+  bool get _isSingleItemLaunch =>
+      widget.initialKnowledgeItemId != null &&
+      widget.initialKnowledgeItemId!.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
-    _loadQueue();
+    _tts = TtsService(dio: ref.read(dioProvider));
+    final initialId = widget.initialKnowledgeItemId;
+    if (initialId != null && initialId.isNotEmpty) {
+      _loadingQueue = false;
+      _loadingPrompt = true;
+      _sessionItemIds = [initialId];
+      _sessionIndex = 0;
+      unawaited(_loadPromptForCurrentItem());
+    } else {
+      _loadQueue();
+    }
   }
 
   @override
@@ -99,7 +114,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   Future<void> _startReviewList(List<ReviewQueueItemData> items) async {
     if (items.isEmpty) return;
     setState(() {
-      _sessionItems = items;
+      _sessionItemIds = items.map((item) => item.knowledgeItemId).toList();
       _sessionIndex = 0;
     });
     await _loadPromptForCurrentItem();
@@ -120,8 +135,8 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   }
 
   Future<void> _loadPromptForCurrentItem() async {
-    if (_sessionIndex >= _sessionItems.length) return;
-    final target = _sessionItems[_sessionIndex];
+    if (_sessionIndex >= _sessionItemIds.length) return;
+    final targetId = _sessionItemIds[_sessionIndex];
     final requestSeq = ++_promptRequestSeq;
 
     await _tts.stop();
@@ -143,7 +158,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
     try {
       final prompt = await ref
           .read(reviewRepositoryProvider)
-          .generatePrompt(target.knowledgeItemId);
+          .generatePrompt(targetId);
       if (!mounted || !_inPracticeMode || requestSeq != _promptRequestSeq) {
         return;
       }
@@ -355,7 +370,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   }
 
   Future<void> _goNextOrFinish() async {
-    if (_sessionIndex + 1 < _sessionItems.length) {
+    if (_sessionIndex + 1 < _sessionItemIds.length) {
       setState(() => _sessionIndex += 1);
       await _loadPromptForCurrentItem();
       return;
@@ -367,9 +382,15 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
     _promptRequestSeq += 1;
     await _tts.stop();
     if (!mounted) return;
+    ref.invalidate(reviewSummaryProvider);
+    if (_isSingleItemLaunch) {
+      _resetVoiceInputState();
+      Navigator.of(context).maybePop(true);
+      return;
+    }
     setState(() {
       _resetVoiceInputState();
-      _sessionItems = const [];
+      _sessionItemIds = const [];
       _sessionIndex = 0;
       _currentPrompt = null;
       _currentResult = null;
@@ -377,7 +398,6 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
       _loadingPrompt = false;
       _speakingKey = null;
     });
-    ref.invalidate(reviewSummaryProvider);
     await _loadQueue();
   }
 
@@ -414,14 +434,16 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
       appBar: AppBar(
         leading: _inPracticeMode
             ? IconButton(
-                tooltip: '返回复习列表',
+                tooltip: _isSingleItemLaunch ? '返回' : '返回复习列表',
                 onPressed: _exitPracticeMode,
                 icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
               )
             : null,
         title: Text(
           _inPracticeMode
-              ? '变化语境复验 (${_sessionIndex + 1}/${_sessionItems.length})'
+              ? _isSingleItemLaunch
+                  ? '单条表达语音复验'
+                  : '变化语境复验 (${_sessionIndex + 1}/${_sessionItemIds.length})'
               : '今日复习与掌握度',
         ),
         actions: [
@@ -1275,9 +1297,11 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
               child: FilledButton(
                 onPressed: _goNextOrFinish,
                 child: Text(
-                  _sessionIndex + 1 < _sessionItems.length
+                  _sessionIndex + 1 < _sessionItemIds.length
                       ? '下一条复习'
-                      : '完成并返回列表',
+                      : _isSingleItemLaunch
+                          ? '完成并返回'
+                          : '完成并返回列表',
                 ),
               ),
             ),

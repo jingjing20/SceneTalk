@@ -5,6 +5,8 @@ import '../features/auth/auth_controller.dart';
 import '../features/auth/login_screen.dart';
 import '../features/conversation/voice_roleplay_screen.dart';
 import '../features/health/health_screen.dart';
+import '../features/knowledge/knowledge_detail_screen.dart';
+import '../features/knowledge/knowledge_hub_screen.dart';
 import '../features/learning/lesson_learning_screen.dart';
 import '../features/review/review_queue_screen.dart';
 import '../features/scenario/create_scenario_screen.dart';
@@ -104,7 +106,24 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/review',
-        builder: (context, state) => const ReviewQueueScreen(),
+        builder: (context, state) {
+          final itemId = state.uri.queryParameters['itemId'];
+          return ReviewQueueScreen(initialKnowledgeItemId: itemId);
+        },
+      ),
+      GoRoute(
+        path: '/knowledge',
+        builder: (context, state) {
+          final tab = state.uri.queryParameters['tab'] ?? 'items';
+          return KnowledgeHubScreen(initialTab: tab);
+        },
+      ),
+      GoRoute(
+        path: '/knowledge/items/:knowledgeItemId',
+        builder: (context, state) {
+          final knowledgeItemId = state.pathParameters['knowledgeItemId'] ?? '';
+          return KnowledgeDetailScreen(knowledgeItemId: knowledgeItemId);
+        },
       ),
       GoRoute(
         path: '/health',

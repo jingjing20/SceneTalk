@@ -23,6 +23,7 @@
 | 学习（Learning） | [learning/overview.md](modules/learning/overview.md) | `approved` |
 | 陪练（Conversation） | [conversation/overview.md](modules/conversation/overview.md) | `approved` |
 | 评测与复习（Review） | [review/overview.md](modules/review/overview.md) | `approved` |
+| 知识库（Knowledge） | [knowledge/overview.md](modules/knowledge/overview.md) | `approved` |
 
 ## L3 · 功能详细设计（按需建立）
 
@@ -37,6 +38,7 @@
 | I5 | 掌握度确定性派生、待复习队列与首页聚合入口 | [mastery-and-review.md](modules/review/features/mastery-and-review.md) | `approved` |
 | I6 | 教材跟读热身与每日复习语音化 | [shadowing-and-voice-review.md](modules/learning/features/shadowing-and-voice-review.md) | `approved` |
 | I7 | 自然人声 TTS（双层缓存与原生降级）与低延迟 STT 升级 | [natural-tts-and-fast-stt.md](modules/learning/features/natural-tts-and-fast-stt.md) | `approved` |
+| I8 | 个人知识库（表达库与证据详情）与错题本 | [knowledge-and-errors.md](modules/knowledge/features/knowledge-and-errors.md) | `approved` |
 
 重要且跨模块的架构决策记录在 `docs/decisions/`（ADR）。`decisions/` 当前仅为路径约定，随跨模块重大决策按需建立。
 
