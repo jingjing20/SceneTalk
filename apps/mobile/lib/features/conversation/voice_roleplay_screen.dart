@@ -35,7 +35,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
   static const _uuid = Uuid();
   static const _maxRecordSeconds = 60;
 
-  late final TtsService _tts = TtsService(dio: ref.read(dioProvider));
+  late final TtsService _tts;
   final VoiceRecorderService _recorder = VoiceRecorderService();
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _textController = TextEditingController();
@@ -82,6 +82,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
   @override
   void initState() {
     super.initState();
+    _tts = TtsService(dio: ref.read(dioProvider));
     _loadLatestOrStart();
   }
 

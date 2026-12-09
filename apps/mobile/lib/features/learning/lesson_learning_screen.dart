@@ -25,7 +25,7 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
   static const _uuid = Uuid();
   static const _pollInterval = Duration(seconds: 2);
 
-  late final TtsService _tts = TtsService(dio: ref.read(dioProvider));
+  late final TtsService _tts;
   Timer? _pollTimer;
 
   LessonMaterialResponse? _data;
@@ -47,6 +47,7 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
   @override
   void initState() {
     super.initState();
+    _tts = TtsService(dio: ref.read(dioProvider));
     WidgetsBinding.instance.addObserver(this);
     _fetchMaterial();
   }

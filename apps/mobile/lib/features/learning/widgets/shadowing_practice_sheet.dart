@@ -31,7 +31,7 @@ class _ShadowingPracticeSheetState
     extends ConsumerState<ShadowingPracticeSheet> {
   static const _maxRecordSeconds = 30;
 
-  late final TtsService _tts = TtsService(dio: ref.read(dioProvider));
+  late final TtsService _tts;
   final VoiceRecorderService _recorder = VoiceRecorderService();
 
   late SpeechSpeed _speed;
@@ -48,6 +48,7 @@ class _ShadowingPracticeSheetState
   @override
   void initState() {
     super.initState();
+    _tts = TtsService(dio: ref.read(dioProvider));
     _speed = widget.initialSpeed;
     _tts.setSpeed(_speed);
   }
