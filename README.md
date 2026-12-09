@@ -77,8 +77,8 @@ flutter devices
 flutter run --release -d '<iPhone 设备 ID>' --dart-define-from-file=config/cloud.json
 ```
 
-### 切换语音转写供应商
+### 语音转写配置与实测
 
-默认 `STT_PROVIDER=groq`，读取原有的 `STT_BASE_URL`、`STT_API_KEY` 和 `STT_MODEL`。切换到硅基流动时，在 `.env.production` 中设置 `STT_PROVIDER=siliconflow` 并填写 `SILICONFLOW_API_KEY`。可用 `SILICONFLOW_STT_MODEL` 指定模型，默认使用 `FunAudioLLM/SenseVoiceSmall`。
+服务端语音转写统一使用硅基流动，在 `.env` / `.env.production` 中填写 `SILICONFLOW_API_KEY`。可用 `SILICONFLOW_STT_MODEL` 指定模型，默认使用 `FunAudioLLM/SenseVoiceSmall`。
 
-先用 `STT_PROVIDER=siliconflow pnpm eval:stt-verbatim` 验证新供应商，再执行上面的 Compose `up` 命令。评测默认在 macOS 合成样本。也可通过 `STT_VERBATIM_AUDIO_DIR` 指定包含各样例 `<id>.m4a` 的目录，在 Linux 或容器里执行同一套评测。启用条件见 [I4 转写契约](docs/modules/conversation/features/voice-roleplay.md#能力-a语音转写stt-verbatim-adapter)。
+修改模型或验证转写质量时运行 `pnpm eval:stt-verbatim`（默认在 macOS 合成样本；也可通过 `STT_VERBATIM_AUDIO_DIR` 指定包含各样例 `<id>.m4a` 的目录在 Linux 或容器里执行）。契约见 [I4 转写契约](docs/modules/conversation/features/voice-roleplay.md#能力-a语音转写stt-verbatim-adapter)。

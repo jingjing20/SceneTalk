@@ -13,7 +13,7 @@ slice: I4
     1. **语音陪练（`practice`）**：围绕单课 `CommunicationTask`，4–8 轮角色扮演，开放完整三档渐进辅助（`none` / `hint` / `full_reference`），用于无压力开口练习；
     2. **小节通关考（`lesson_exam`）**：围绕单课 `CommunicationTask` 的正式实战考核（最多 8 轮），**禁用完整参考表达（`full_reference`），整场最多允许使用 1 次关键词提示（`hint`）**，输出逐条验收清单（`checklist`）；确定性通过后直接判定该小节「已通关」；
     3. **场景综合大考（`scenario_exam`）**：当前路径所有未归档小节全部通过 `lesson_exam` 后解锁，串联整个场景所有核心沟通目标进行一场连续多阶段无参考语音实战（8–12 轮，整场同样最多允许 1 次关键词提示、禁用 `full_reference`），输出分小节目标的综合成绩单，确定性通过后判定整个场景「已通关」；
-  - 支持通过服务端环境变量选择 Groq 或硅基流动转写。每个启用的供应商及模型组合都须通过独立实测，验证其逐字忠实转写能力；
+  - 统一通过硅基流动（SiliconFlow `FunAudioLLM/SenseVoiceSmall`）执行忠实语音转写，并通过独立实测验证逐字忠实转写能力；
   - 对话结束（AI 判定任务达成、达到轮次上限或用户主动结束）后生成有依据的评估反馈，追加写入不可变的 `evidence_records`（`source_type = 'conversation'`）与 `error_records`，并将用户在对话中准确主动使用的本课/本场景知识点（`demonstratedKnowledgeItemIds`）沉淀为独立知识点证据，驱动 `MasteryState` 确定性更新与复习闭环。
 - **非目标**：
   - 不实现实时全双工语音流、打断播报或 WebSocket 音频传输（归属 V0.2）；
@@ -124,15 +124,11 @@ stateDiagram-v2
 
 | 环境变量 | 用途 | 默认值 |
 | --- | --- | --- |
-| `STT_PROVIDER` | 选择 `groq` 或 `siliconflow` | `groq` |
-| `STT_BASE_URL` | Groq 或现有 OpenAI 兼容转写地址 | `https://api.groq.com/openai/v1` |
-| `STT_API_KEY` | Groq 或现有兼容接口密钥 | 空 |
-| `STT_MODEL` | Groq 或现有兼容接口模型 | `whisper-large-v3` |
 | `SILICONFLOW_STT_BASE_URL` | 硅基流动转写地址 | `https://api.siliconflow.cn/v1` |
 | `SILICONFLOW_API_KEY` | 硅基流动密钥 | 空 |
 | `SILICONFLOW_STT_MODEL` | 硅基流动转写模型 | `FunAudioLLM/SenseVoiceSmall` |
 
-服务和 `pnpm eval:stt-verbatim` 使用同一套选择规则。未设置 `STT_PROVIDER` 的部署继续读取既有 `STT_*` 配置。部署时配置选中供应商的密钥，修改选择后重新创建服务端容器。转写适配器仅使用选中供应商的地址、模型和密钥。无效的选择在加载配置时报告。选中的密钥为空时，语音转写返回 `502 STT_PROVIDER_ERROR`，文字陪练仍可用。密钥仅存服务端环境配置。
+服务和 `pnpm eval:stt-verbatim` 统一读取硅基流动转写配置。`SILICONFLOW_API_KEY` 为空时，语音转写返回 `502 STT_PROVIDER_ERROR`，文字兜底仍可用。密钥仅存服务端环境配置。
 
 ### 数据模型与迁移（PostgreSQL，`snake_case`）
 
@@ -151,10 +147,9 @@ stateDiagram-v2
 
 ### 能力 A：语音转写（STT Verbatim Adapter）
 
-- **接口抽象**：业务通过 `SttClient` 调用选中的供应商。适配器校验响应的 `text` 后返回转写文本和模型。请求失败时沿用异常矩阵，重试仍发给同一供应商。两种供应商均采用单次 20 秒超时，仅对 429、5xx 或网络抖动重试 1 次。
-- **Groq 请求**：向 `${STT_BASE_URL}/audio/transcriptions` 发送 `file`、`model`、`language = "en"`、`temperature = 0`、`response_format = "verbose_json"` 和逐字转写提示。供应商返回音频时长时，将秒转换为毫秒。
+- **接口抽象**：业务通过 `SttClient` 调用硅基流动转写适配器。适配器校验响应的 `text` 后返回转写文本和模型。采用单次 20 秒超时，仅对 429、5xx 或网络抖动重试 1 次；请求失败时沿用异常矩阵。
 - **硅基流动请求**：向 `${SILICONFLOW_STT_BASE_URL}/audio/transcriptions` 发送 `file` 和 `model`。接口以 `{ "text": "…" }` 返回转写结果，服务端响应的 `durationMs` 为 `null`。[硅基流动转写接口](https://docs.siliconflow.cn/docs/api/audio-transcriptions-post)
-- **选型实测门禁（`pnpm eval:stt-verbatim`）**：使用 5 条含典型学习者语法错误或中式直译的英文音频。候选供应商须接受客户端使用的 M4A/AAC 录音，并在关键错误形态保留率达到 80% 且经维护者复核后才可启用。允许标点、大小写与轻微口语词差异。达不到门槛时，部署继续使用原配置。
+- **选型实测门禁（`pnpm eval:stt-verbatim`）**：使用 5 条含典型学习者语法错误或中式直译的英文音频。模型须接受客户端使用的 M4A/AAC 录音，并在关键错误形态保留率达到 80% 且经维护者复核后才可启用。允许标点、大小写与轻微口语词差异。
 
 ### 能力 B：开场生成与多轮角色回复（Roleplay Turn Generation）
 
@@ -242,8 +237,8 @@ stateDiagram-v2
 - `[auto]` Given 活跃会话 S 已达 `maxTurns = 8`，When 继续调用 `POST /turns`，Then 返回 `409 SESSION_TURN_LIMIT_REACHED` 且不调用模型；当用户提交超过 5 MB 或非法类型音频时 `POST /transcribe` 返回 `400 VALIDATION_ERROR`。
 - `[auto]` Given 用户 A 拥有课程 L 与会话 S，When 用户 B 调用 `GET latest / POST conversations / POST transcribe / POST turns / POST finish`，Then 全部返回 `404`。
 - `[auto]` Given 替身任务评估模型返回 `outcome = partial` 但 `corrections = []` 且 1 次重试仍不合规，When 调用 `POST /finish`，Then 返回 `502 AI_INVALID_OUTPUT`，会话保持 `active` 且不写入脏 `evidence_records`。
-- `[auto]` Given 替身 Groq 和硅基流动接口与各自的测试密钥，When 分别使用默认配置和 `STT_PROVIDER=siliconflow` 进行转写，Then 请求命中对应地址、使用对应密钥和 multipart 字段，硅基流动的 `text` 响应被映射为转写文本且 `durationMs` 为 `null`。空文本和供应商错误沿用现有业务错误，未选中的供应商调用次数为 0。
-- `[eval]` Given 配置所选供应商的真实密钥后运行 `pnpm eval:stt-verbatim`，When 转写 5 条含典型语法错误或中式直译的英文 M4A/AAC 音频，Then 至少 4 条保留关键错误形态，且经维护者人工复核通过。
+- `[auto]` Given 替身硅基流动接口与测试密钥，When 调用转写适配器，Then 请求命中 `${SILICONFLOW_STT_BASE_URL}/audio/transcriptions`、携带 `file` 与 `model`，`text` 响应被映射为转写文本且 `durationMs` 为 `null`；密钥缺失时不发网络请求；空文本和供应商错误沿用现有业务错误。
+- `[eval]` Given 配置 `SILICONFLOW_API_KEY` 后运行 `pnpm eval:stt-verbatim`，When 转写 5 条含典型语法错误或中式直译的英文 M4A/AAC 音频，Then 至少 4 条保留关键错误形态，且经维护者人工复核通过。
 - `[eval]` Given 运行 `pnpm eval:voice-roleplay` 执行 6 个陪练回复与任务评估样例，When 真实模型运行完成，Then 100% 通过 Zod Schema 与硬断言（含防注入、无依据不判错、不伪造发音分），并经维护者人工复核。
 - `[manual]` Given 在 iOS 模拟器中从课程页进入“语音陪练”，When 完成一次包含语音录音转写（含 1 次故意带语法错误的表达）、原生 TTS 自动播报、使用 1 次渐进提示、1 次文字兜底回复并点击“结束并反馈”的完整沟通任务，Then 转写文本忠实呈现、任务反馈清晰合理，重启 APP 后能恢复上次会话/反馈。
 

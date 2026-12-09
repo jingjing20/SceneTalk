@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AppEnv, getEnv } from '../config/env';
+import { getEnv } from '../config/env';
 import {
   SttEmptyTranscriptError,
   SttProviderError,
@@ -14,34 +14,23 @@ import {
 const DEFAULT_STT_TIMEOUT_MS = 20_000;
 const MAX_TRANSIENT_RETRIES = 1;
 const MAX_ERROR_SNIPPET_LENGTH = 240;
-const VERBATIM_PROMPT =
-  'Transcribe verbatim with exact spoken grammar and hesitations, without correcting errors.';
 
-interface SttProviderConfig {
-  provider: AppEnv['STT_PROVIDER'];
+export interface SttProviderConfig {
+  provider: 'siliconflow';
   baseUrl: string;
   apiKey: string;
-  apiKeyVariable: string;
+  apiKeyVariable: 'SILICONFLOW_API_KEY';
   model: string;
 }
 
 export function getSttProviderConfig(): SttProviderConfig {
   const env = getEnv();
-  if (env.STT_PROVIDER === 'siliconflow') {
-    return {
-      provider: env.STT_PROVIDER,
-      baseUrl: env.SILICONFLOW_STT_BASE_URL,
-      apiKey: env.SILICONFLOW_API_KEY,
-      apiKeyVariable: 'SILICONFLOW_API_KEY',
-      model: env.SILICONFLOW_STT_MODEL,
-    };
-  }
   return {
-    provider: env.STT_PROVIDER,
-    baseUrl: env.STT_BASE_URL,
-    apiKey: env.STT_API_KEY,
-    apiKeyVariable: 'STT_API_KEY',
-    model: env.STT_MODEL,
+    provider: 'siliconflow',
+    baseUrl: env.SILICONFLOW_STT_BASE_URL,
+    apiKey: env.SILICONFLOW_API_KEY,
+    apiKeyVariable: 'SILICONFLOW_API_KEY',
+    model: env.SILICONFLOW_STT_MODEL,
   };
 }
 
@@ -91,12 +80,6 @@ export class OpenAiCompatibleSttClient implements SttClient {
     });
     formData.append('file', audioBlob, request.filename);
     formData.append('model', config.model);
-    if (config.provider === 'groq') {
-      formData.append('language', request.language ?? 'en');
-      formData.append('temperature', '0');
-      formData.append('response_format', 'verbose_json');
-      formData.append('prompt', VERBATIM_PROMPT);
-    }
 
     const baseUrl = config.baseUrl.replace(/\/+$/, '');
     let response: Response;
@@ -151,6 +134,7 @@ export class OpenAiCompatibleSttClient implements SttClient {
       );
       throw new SttProviderError('STT provider returned invalid JSON');
     });
+
     const latencyMs = Date.now() - startedAt;
     if (!payload || typeof payload !== 'object') {
       this.logger.warn(
@@ -158,9 +142,11 @@ export class OpenAiCompatibleSttClient implements SttClient {
       );
       throw new SttProviderError('STT provider returned an invalid response');
     }
-    const transcript = 'text' in payload && typeof payload.text === 'string'
-      ? payload.text.trim()
-      : '';
+
+    const transcript =
+      'text' in payload && typeof payload.text === 'string'
+        ? payload.text.trim()
+        : '';
     if (!transcript) {
       this.logger.warn(
         `STT empty transcript: provider=${config.provider} model=${config.model} attempt=${attemptNumber} latencyMs=${latencyMs}`,
@@ -168,21 +154,12 @@ export class OpenAiCompatibleSttClient implements SttClient {
       throw new SttEmptyTranscriptError();
     }
 
-    const durationMs =
-      config.provider === 'groq' &&
-      'duration' in payload &&
-      typeof payload.duration === 'number' &&
-      Number.isFinite(payload.duration)
-        ? Math.round(payload.duration * 1000)
-        : undefined;
-
     this.logger.log(
-      `STT succeeded: provider=${config.provider} model=${config.model} attempt=${attemptNumber} latencyMs=${latencyMs} durationMs=${durationMs ?? 'n/a'}`,
+      `STT succeeded: provider=${config.provider} model=${config.model} attempt=${attemptNumber} latencyMs=${latencyMs}`,
     );
 
     return {
       transcript,
-      durationMs,
       model: config.model,
     };
   }
