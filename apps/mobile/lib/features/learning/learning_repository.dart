@@ -60,6 +60,36 @@ class LearningRepository {
       throw parseApiError(error);
     }
   }
+
+  Future<ShadowingCheckResult> checkShadowing({
+    required String lessonId,
+    required String targetText,
+    required String filePath,
+  }) async {
+    try {
+      final formData = FormData.fromMap({
+        'targetText': targetText,
+        'audio': await MultipartFile.fromFile(
+          filePath,
+          filename: 'shadowing.m4a',
+        ),
+      });
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/lessons/$lessonId/shadowing/check',
+        data: formData,
+        options: Options(
+          contentType: Headers.multipartFormDataContentType,
+          sendTimeout: const Duration(seconds: 25),
+          receiveTimeout: const Duration(seconds: 25),
+        ),
+      );
+      return ShadowingCheckResult.fromJson(
+        response.data ?? const <String, dynamic>{},
+      );
+    } catch (error) {
+      throw parseApiError(error);
+    }
+  }
 }
 
 final learningRepositoryProvider = Provider<LearningRepository>((ref) {

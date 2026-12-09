@@ -1,9 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  HttpException,
-  HttpStatus,
-  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -16,24 +13,17 @@ import {
   LessonMaterialStatus,
   Prisma,
 } from '@prisma/client';
-import {
-  SttEmptyTranscriptError,
-  SttProviderError,
-  SttTimeoutError,
-} from '../../ai/ai-errors';
 import { AiQuotaService } from '../../ai/ai-quota.service';
 import { ConversationCoachService } from '../../ai/conversation-coach.service';
 import { ConversationMode } from '../../ai/conversation.schema';
-import { STT_CLIENT_TOKEN, SttClient } from '../../ai/stt-client.interface';
+import { SpeechTranscriptionService } from '../../ai/speech-transcription.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { ConversationEvaluationService } from './conversation-evaluation.service';
 import {
   createConversationSchema,
   DEFAULT_MAX_TURNS,
   EXAM_MAX_HINTS,
-  isSupportedAudioFile,
   lessonConversationModeSchema,
-  MAX_AUDIO_BYTES,
   submitTurnSchema,
   UploadedAudioFile,
 } from './conversation.dto';
@@ -68,7 +58,7 @@ export class ConversationService {
     private readonly coach: ConversationCoachService,
     private readonly scenarioExam: ScenarioExamService,
     private readonly evaluation: ConversationEvaluationService,
-    @Inject(STT_CLIENT_TOKEN) private readonly sttClient: SttClient,
+    private readonly speechTranscription: SpeechTranscriptionService,
   ) {}
 
   async getLatestConversation(
@@ -392,77 +382,7 @@ export class ConversationService {
       });
     }
 
-    if (!file || !file.buffer || file.buffer.length === 0) {
-      throw new BadRequestException({
-        code: 'VALIDATION_ERROR',
-        message: '请上传有效的录音文件',
-      });
-    }
-
-    if (file.size > MAX_AUDIO_BYTES || file.buffer.length > MAX_AUDIO_BYTES) {
-      throw new BadRequestException({
-        code: 'VALIDATION_ERROR',
-        message: '单段录音不能超过 5 MB',
-      });
-    }
-
-    if (!isSupportedAudioFile(file)) {
-      throw new BadRequestException({
-        code: 'VALIDATION_ERROR',
-        message: '不支持的音频格式，请使用 m4a/wav/mp3/webm 录音',
-      });
-    }
-
-    await this.aiQuota.assertAndConsume();
-
-    try {
-      const result = await this.sttClient.transcribe({
-        audioBuffer: file.buffer,
-        filename: file.originalname || 'recording.m4a',
-        mimeType: file.mimetype || 'audio/mp4',
-        language: 'en',
-      });
-      return {
-        transcript: result.transcript,
-        durationMs: result.durationMs ?? null,
-        model: result.model,
-      };
-    } catch (error) {
-      if (error instanceof SttEmptyTranscriptError) {
-        throw new HttpException(
-          {
-            code: 'STT_EMPTY_TRANSCRIPT',
-            message: '未识别到清晰英文语音，请重录后再试',
-          },
-          HttpStatus.UNPROCESSABLE_ENTITY,
-        );
-      }
-      if (error instanceof SttTimeoutError) {
-        throw new HttpException(
-          {
-            code: 'STT_TIMEOUT',
-            message: '语音识别超时，请直接点击重试识别',
-          },
-          HttpStatus.GATEWAY_TIMEOUT,
-        );
-      }
-      if (error instanceof SttProviderError) {
-        throw new HttpException(
-          {
-            code: 'STT_PROVIDER_ERROR',
-            message: '语音识别服务暂时不可用，请重试或切换文字输入',
-          },
-          HttpStatus.BAD_GATEWAY,
-        );
-      }
-      throw new HttpException(
-        {
-          code: 'STT_PROVIDER_ERROR',
-          message: '语音识别失败，请重试',
-        },
-        HttpStatus.BAD_GATEWAY,
-      );
-    }
+    return this.speechTranscription.transcribeUploadedAudio(file);
   }
 
   async submitTurn(

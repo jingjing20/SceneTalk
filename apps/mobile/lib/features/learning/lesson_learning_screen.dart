@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import 'learning_models.dart';
 import 'learning_repository.dart';
 import 'tts_service.dart';
+import 'widgets/shadowing_practice_sheet.dart';
 
 class LessonLearningScreen extends ConsumerStatefulWidget {
   const LessonLearningScreen({super.key, required this.lessonId});
@@ -301,6 +302,33 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
     if (mounted) {
       await _fetchMaterial(silent: true);
     }
+  }
+
+  Future<void> _openShadowingSheet({
+    required String targetText,
+    required String meaningZh,
+  }) async {
+    await _tts.stop();
+    if (!mounted) return;
+    setState(() {
+      _speakingKey = null;
+      _playingDialogueSequence = false;
+    });
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.canvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => ShadowingPracticeSheet(
+        lessonId: widget.lessonId,
+        targetText: targetText,
+        meaningZh: meaningZh,
+        initialSpeed: _speed,
+      ),
+    );
   }
 
   @override
@@ -747,6 +775,12 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
                 speakingExample: _speakingKey == exampleKey,
                 onSpeakPhrase: () => _speakLine(phraseKey, expr.english),
                 onSpeakExample: () => _speakLine(exampleKey, expr.exampleEn),
+                onShadow: expr.isSpeaking
+                    ? () => _openShadowingSheet(
+                          targetText: expr.english,
+                          meaningZh: expr.meaningZh,
+                        )
+                    : null,
                 onToggleChecked: () =>
                     _toggleExpressionChecked(expr.knowledgeItemId),
               ),
@@ -903,14 +937,61 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
                                     : AppColors.brandAccent,
                               ),
                             ),
-                            Icon(
-                              active
-                                  ? Icons.volume_up_rounded
-                                  : Icons.volume_up_outlined,
-                              size: 16,
-                              color: active
-                                  ? AppColors.brandAccent
-                                  : AppColors.inkMuted,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (turn.isLearner) ...[
+                                  InkWell(
+                                    onTap: () => _openShadowingSheet(
+                                      targetText: turn.english,
+                                      meaningZh: turn.chinese,
+                                    ),
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.surface,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: const Color(0xFFBBD0E8),
+                                        ),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.mic_none_rounded,
+                                            size: 13,
+                                            color: AppColors.brandPrimary,
+                                          ),
+                                          SizedBox(width: 3),
+                                          Text(
+                                            '跟读',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.brandPrimary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                Icon(
+                                  active
+                                      ? Icons.volume_up_rounded
+                                      : Icons.volume_up_outlined,
+                                  size: 16,
+                                  color: active
+                                      ? AppColors.brandAccent
+                                      : AppColors.inkMuted,
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -1215,6 +1296,7 @@ class _ExpressionCard extends StatelessWidget {
     required this.onSpeakPhrase,
     required this.onSpeakExample,
     required this.onToggleChecked,
+    this.onShadow,
   });
 
   final MaterialExpressionItem expression;
@@ -1224,6 +1306,7 @@ class _ExpressionCard extends StatelessWidget {
   final VoidCallback onSpeakPhrase;
   final VoidCallback onSpeakExample;
   final VoidCallback onToggleChecked;
+  final VoidCallback? onShadow;
 
   @override
   Widget build(BuildContext context) {
@@ -1302,6 +1385,42 @@ class _ExpressionCard extends StatelessWidget {
                       : AppColors.brandPrimary,
                 ),
               ),
+              if (onShadow != null) ...[
+                InkWell(
+                  onTap: onShadow,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.brandPrimarySoft,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.mic_none_rounded,
+                          size: 14,
+                          color: AppColors.brandPrimary,
+                        ),
+                        SizedBox(width: 3),
+                        Text(
+                          '跟读',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.brandPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               const SizedBox(width: 2),
               InkWell(
                 onTap: onToggleChecked,

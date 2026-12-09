@@ -252,3 +252,66 @@ class LessonMaterialResponse {
     );
   }
 }
+
+class ShadowingTokenData {
+  const ShadowingTokenData({
+    required this.text,
+    required this.status,
+  });
+
+  final String text;
+  final String status;
+
+  bool get isMatched => status == 'matched';
+
+  factory ShadowingTokenData.fromJson(Map<String, dynamic> json) {
+    return ShadowingTokenData(
+      text: json['text']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'missing',
+    );
+  }
+}
+
+class ShadowingCheckResult {
+  const ShadowingCheckResult({
+    required this.targetText,
+    required this.transcript,
+    required this.durationMs,
+    required this.model,
+    required this.matchRatio,
+    required this.isCloseMatch,
+    required this.tokens,
+    required this.missingWords,
+    required this.extraWords,
+  });
+
+  final String targetText;
+  final String transcript;
+  final int? durationMs;
+  final String model;
+  final double matchRatio;
+  final bool isCloseMatch;
+  final List<ShadowingTokenData> tokens;
+  final List<String> missingWords;
+  final List<String> extraWords;
+
+  factory ShadowingCheckResult.fromJson(Map<String, dynamic> json) {
+    final rawTokens = json['tokens'] as List<dynamic>? ?? const [];
+    final rawMissing = json['missingWords'] as List<dynamic>? ?? const [];
+    final rawExtra = json['extraWords'] as List<dynamic>? ?? const [];
+    return ShadowingCheckResult(
+      targetText: json['targetText']?.toString() ?? '',
+      transcript: json['transcript']?.toString() ?? '',
+      durationMs: (json['durationMs'] as num?)?.toInt(),
+      model: json['model']?.toString() ?? '',
+      matchRatio: (json['matchRatio'] as num?)?.toDouble() ?? 0,
+      isCloseMatch: json['isCloseMatch'] == true,
+      tokens: rawTokens
+          .whereType<Map<String, dynamic>>()
+          .map(ShadowingTokenData.fromJson)
+          .toList(),
+      missingWords: rawMissing.map((e) => e.toString()).toList(),
+      extraWords: rawExtra.map((e) => e.toString()).toList(),
+    );
+  }
+}
