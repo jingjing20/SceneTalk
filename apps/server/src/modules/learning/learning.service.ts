@@ -17,13 +17,25 @@ import {
 import { Queue } from 'bullmq';
 import { z } from 'zod';
 import { AiQuotaService } from '../../ai/ai-quota.service';
+import {
+  SpeechTranscriptionService,
+  UploadedAudioFile,
+} from '../../ai/speech-transcription.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
-import { generateMaterialSchema, updateProgressSchema } from './learning.dto';
+import {
+  generateMaterialSchema,
+  shadowingCheckSchema,
+  updateProgressSchema,
+} from './learning.dto';
 import { HydratedLessonMaterialContent } from './lesson-material.executor';
 import {
   LESSON_MATERIAL_QUEUE,
   LessonMaterialJobPayload,
 } from './lesson-material.queue';
+import {
+  compareShadowingTranscript,
+  ShadowingTokenDto,
+} from './shadowing-matcher';
 
 const uuidSchema = z.string().uuid();
 
@@ -65,11 +77,24 @@ export interface GenerateMaterialResult {
   alreadyReady: boolean;
 }
 
+export interface ShadowingCheckResponse {
+  targetText: string;
+  transcript: string;
+  durationMs: number | null;
+  model: string;
+  matchRatio: number;
+  isCloseMatch: boolean;
+  tokens: ShadowingTokenDto[];
+  missingWords: string[];
+  extraWords: string[];
+}
+
 @Injectable()
 export class LearningService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly aiQuota: AiQuotaService,
+    private readonly speechTranscription: SpeechTranscriptionService,
     @InjectQueue(LESSON_MATERIAL_QUEUE)
     private readonly materialQueue: Queue<LessonMaterialJobPayload>,
   ) {}
@@ -472,6 +497,58 @@ export class LearningService {
       });
       throw error;
     }
+  }
+
+  async checkShadowing(
+    userId: string,
+    lessonId: string,
+    body: unknown,
+    file: UploadedAudioFile | undefined,
+  ): Promise<ShadowingCheckResponse> {
+    this.assertUuidOrNotFound(lessonId);
+
+    const parsed = shadowingCheckSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: parsed.error.issues.map((i) => i.message).join('; '),
+      });
+    }
+
+    const lesson = await this.prisma.lesson.findFirst({
+      where: {
+        id: lessonId,
+        archivedAt: null,
+        path: { userId, scenario: { archivedAt: null } },
+      },
+      select: { id: true },
+    });
+
+    if (!lesson) {
+      throw new NotFoundException({
+        code: 'NOT_FOUND',
+        message: 'Lesson not found',
+      });
+    }
+
+    const transcription =
+      await this.speechTranscription.transcribeUploadedAudio(file);
+    const comparison = compareShadowingTranscript(
+      parsed.data.targetText,
+      transcription.transcript,
+    );
+
+    return {
+      targetText: parsed.data.targetText,
+      transcript: transcription.transcript,
+      durationMs: transcription.durationMs,
+      model: transcription.model,
+      matchRatio: comparison.matchRatio,
+      isCloseMatch: comparison.isCloseMatch,
+      tokens: comparison.tokens,
+      missingWords: comparison.missingWords,
+      extraWords: comparison.extraWords,
+    };
   }
 
   private assertUuidOrNotFound(id: string): void {

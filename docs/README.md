@@ -35,6 +35,7 @@
 | I3 | 主动练习、语义纠错与作答证据落库 | [active-practice.md](modules/learning/features/active-practice.md) | `approved` |
 | I4 | 轮次式语音陪练、渐进提示与单次任务反馈 | [voice-roleplay.md](modules/conversation/features/voice-roleplay.md) | `approved` |
 | I5 | 掌握度确定性派生、待复习队列与首页聚合入口 | [mastery-and-review.md](modules/review/features/mastery-and-review.md) | `approved` |
+| I6 | 教材跟读热身与每日复习语音化 | [shadowing-and-voice-review.md](modules/learning/features/shadowing-and-voice-review.md) | `approved` |
 
 重要且跨模块的架构决策记录在 `docs/decisions/`（ADR）。`decisions/` 当前仅为路径约定，随跨模块重大决策按需建立。
 

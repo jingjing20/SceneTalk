@@ -15,5 +15,15 @@ export const updateProgressSchema = z.object({
   checkedItemIds: z.array(z.string().uuid('Invalid knowledge item id')).max(30).optional(),
 });
 
+export const shadowingCheckSchema = z.object({
+  targetText: z
+    .string()
+    .trim()
+    .min(1, '请提供需要跟读的目标英文句')
+    .max(300, '目标英文句不能超过 300 个字符')
+    .refine((val) => /[A-Za-z]/.test(val), '目标句必须包含英文内容'),
+});
+
 export type GenerateMaterialDto = z.infer<typeof generateMaterialSchema>;
 export type UpdateProgressDto = z.infer<typeof updateProgressSchema>;
+export type ShadowingCheckDto = z.infer<typeof shadowingCheckSchema>;

@@ -14,6 +14,7 @@ import { randomUUID } from 'crypto';
 import { AiQuotaService } from '../../ai/ai-quota.service';
 import { LessonMaterialGeneratorService } from '../../ai/lesson-material-generator.service';
 import { LlmClient } from '../../ai/llm-client.interface';
+import { SpeechTranscriptionService } from '../../ai/speech-transcription.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { LearningService } from './learning.service';
 import { LessonMaterialExecutorService } from './lesson-material.executor';
@@ -586,14 +587,29 @@ describe('Learning I2 Acceptance Criteria [auto]', () => {
     } as unknown as Queue<LessonMaterialJobPayload>;
 
     const llmClient: LlmClient = { completeJson: llmMock };
+    const sttClient = { transcribe: jest.fn() };
+    const speechTranscription = new SpeechTranscriptionService(aiQuota, sttClient);
     const generator = new LessonMaterialGeneratorService(llmClient);
-    const service = new LearningService(prisma as unknown as PrismaService, aiQuota, queue);
+    const service = new LearningService(
+      prisma as unknown as PrismaService,
+      aiQuota,
+      speechTranscription,
+      queue,
+    );
     const executor = new LessonMaterialExecutorService(
       prisma as unknown as PrismaService,
       generator,
     );
 
-    return { prisma, aiQuota, queue, queuedJobs, service, executor };
+    return {
+      prisma,
+      aiQuota,
+      queue,
+      queuedJobs,
+      sttClient,
+      service,
+      executor,
+    };
   }
 
   it('AC1 & AC2: generates material, persists deduplicated KnowledgeItems across lessons', async () => {
@@ -760,5 +776,56 @@ describe('Learning I2 Acceptance Criteria [auto]', () => {
       lastSection: 'expressions',
     });
     expect(updatedAfterExam.status).toBe(LessonProgressStatus.completed);
+  });
+
+  it('I6 shadowing check enforces ownership, validates targetText, returns word diff, and never mutates DB', async () => {
+    const llmMock = jest.fn();
+    const { prisma, sttClient, service } = setupHarness(llmMock);
+    const validAudio = {
+      buffer: Buffer.from('fake-m4a'),
+      originalname: 'shadow.m4a',
+      mimetype: 'audio/mp4',
+      size: 8,
+    };
+
+    await expect(
+      service.checkShadowing(
+        userB,
+        lesson1Id,
+        { targetText: "I'm here for sightseeing." },
+        validAudio,
+      ),
+    ).rejects.toThrow(NotFoundException);
+    expect(sttClient.transcribe).not.toHaveBeenCalled();
+
+    await expect(
+      service.checkShadowing(
+        userA,
+        lesson1Id,
+        { targetText: '只有中文没有英文' },
+        validAudio,
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(sttClient.transcribe).not.toHaveBeenCalled();
+
+    sttClient.transcribe.mockResolvedValueOnce({
+      transcript: 'I am here for sightseeing',
+      durationMs: 1400,
+      model: 'FunAudioLLM/SenseVoiceSmall',
+    });
+
+    const result = await service.checkShadowing(
+      userA,
+      lesson1Id,
+      { targetText: "I'm here for sightseeing." },
+      validAudio,
+    );
+
+    expect(result.matchRatio).toBe(1);
+    expect(result.isCloseMatch).toBe(true);
+    expect(result.missingWords).toEqual([]);
+    expect(result.tokens.every((t) => t.status === 'matched')).toBe(true);
+    expect(prisma.progressMap.size).toBe(0);
+    expect(prisma.knowledgeItems.size).toBe(0);
   });
 });

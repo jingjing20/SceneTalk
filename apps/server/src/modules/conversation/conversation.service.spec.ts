@@ -22,6 +22,7 @@ import {
   SttProviderError,
 } from '../../ai/ai-errors';
 import { ConversationCoachService } from '../../ai/conversation-coach.service';
+import { SpeechTranscriptionService } from '../../ai/speech-transcription.service';
 import { ConversationEvaluationService } from './conversation-evaluation.service';
 import { MAX_AUDIO_BYTES } from './conversation.dto';
 import { ConversationService } from './conversation.service';
@@ -183,13 +184,18 @@ describe('ConversationService (I4)', () => {
       masteryDerivation as any,
     );
 
+    const speechTranscription = new SpeechTranscriptionService(
+      aiQuota as any,
+      sttClient,
+    );
+
     const service = new ConversationService(
       prisma,
       aiQuota as any,
       coach as any,
       scenarioExam,
       evaluation,
-      sttClient,
+      speechTranscription,
     );
 
     return { prisma, aiQuota, coach, sttClient, masteryDerivation, service };
@@ -513,13 +519,17 @@ describe('ConversationService (I4)', () => {
       realCoach,
       masteryDerivation as any,
     );
+    const speechTranscription = new SpeechTranscriptionService(
+      aiQuota as any,
+      sttClient,
+    );
     const service = new ConversationService(
       prisma,
       aiQuota as any,
       realCoach,
       scenarioExam,
       evaluation,
-      sttClient,
+      speechTranscription,
     );
 
     const sessionWithOneTurn = makeSessionFixture({

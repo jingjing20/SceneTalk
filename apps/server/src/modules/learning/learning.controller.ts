@@ -2,14 +2,22 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   HttpStatus,
   Param,
   Patch,
   Post,
   Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
+import {
+  AUDIO_UPLOAD_MULTER_LIMIT_BYTES,
+  UploadedAudioFile,
+} from '../../ai/speech-transcription.service';
 import { AuthUser } from '../auth/auth.service';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -17,6 +25,7 @@ import {
   LearningService,
   LessonMaterialResponse,
   LessonProgressDto,
+  ShadowingCheckResponse,
 } from './learning.service';
 
 @Controller('lessons')
@@ -61,5 +70,26 @@ export class LearningController {
     @Body() body: unknown,
   ): Promise<LessonProgressDto> {
     return this.learningService.updateProgress(user.userId, lessonId, body);
+  }
+
+  @Post(':lessonId/shadowing/check')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FileInterceptor('audio', {
+      limits: { fileSize: AUDIO_UPLOAD_MULTER_LIMIT_BYTES },
+    }),
+  )
+  checkShadowing(
+    @CurrentUser() user: AuthUser,
+    @Param('lessonId') lessonId: string,
+    @Body() body: unknown,
+    @UploadedFile() file: UploadedAudioFile | undefined,
+  ): Promise<ShadowingCheckResponse> {
+    return this.learningService.checkShadowing(
+      user.userId,
+      lessonId,
+      body,
+      file,
+    );
   }
 }
