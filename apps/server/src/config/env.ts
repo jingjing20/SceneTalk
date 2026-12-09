@@ -22,7 +22,10 @@ const envSchema = z.object({
   LLM_MODEL: z.string().min(1).default('gpt-4o-mini'),
   SILICONFLOW_STT_BASE_URL: z.string().url().default('https://api.siliconflow.cn/v1'),
   SILICONFLOW_API_KEY: z.string().trim().default(''),
-  SILICONFLOW_STT_MODEL: z.string().min(1).default('FunAudioLLM/SenseVoiceSmall'),
+  SILICONFLOW_STT_MODEL: z.string().min(1).default('Qwen/Qwen3-ASR-1.7B'),
+  SILICONFLOW_TTS_BASE_URL: z.string().url().default('https://api.siliconflow.cn/v1'),
+  SILICONFLOW_TTS_MODEL: z.string().min(1).default('FunAudioLLM/CosyVoice2-0.5B'),
+  SILICONFLOW_TTS_VOICE: z.string().min(1).default('FunAudioLLM/CosyVoice2-0.5B:anna'),
   AI_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(0).default(200),
 });
 

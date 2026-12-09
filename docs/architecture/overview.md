@@ -56,7 +56,7 @@ flowchart TD
 | 开发与部署 | 单仓库（pnpm Workspace）、本地原生 PostgreSQL/Redis（Homebrew）；V0.1 单台云主机 HTTPS 自用 | 保持跨端版本与设计同步，降低个人本地与部署运维成本 |
 | 可观测性 | 结构化日志及 AI 关联标识；按需 Langfuse | 从初次模型调用建立排错能力，不先建设完整观测平台 |
 
-V0.1 已落地 Prisma ORM、JWT 鉴权、OpenAI 兼容 LLM 适配、忠实转写 STT（硅基流动 SenseVoiceSmall）与移动端原生 TTS；运行与云端 Docker 自用部署命令见根目录 [README.md](../../README.md)。
+当前已落地 Prisma ORM、JWT 鉴权、OpenAI 兼容 LLM 适配、硅基流动忠实转写 STT（默认 `Qwen/Qwen3-ASR-1.7B`）与自然人声 TTS（默认 `FunAudioLLM/CosyVoice2-0.5B`，客户端本地缓存并支持系统原生 TTS 降级）；运行与云端 Docker 自用部署命令见根目录 [README.md](../../README.md)。
 
 ## 4. 业务模块及依赖
 

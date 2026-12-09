@@ -25,7 +25,7 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
   static const _uuid = Uuid();
   static const _pollInterval = Duration(seconds: 2);
 
-  final TtsService _tts = TtsService();
+  late final TtsService _tts = TtsService(dio: ref.read(dioProvider));
   Timer? _pollTimer;
 
   LessonMaterialResponse? _data;
