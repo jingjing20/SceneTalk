@@ -105,7 +105,9 @@ class _KnowledgeDetailScreenState extends ConsumerState<KnowledgeDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('表达详情与证据'),
+        title: Text(
+          detail?.isListeningIntent == true ? '对方意图详情' : '表达详情与证据',
+        ),
       ),
       body: _buildBody(detail),
       bottomNavigationBar: detail == null
@@ -120,8 +122,15 @@ class _KnowledgeDetailScreenState extends ConsumerState<KnowledgeDetailScreen> {
                 ),
                 child: FilledButton.icon(
                   onPressed: () => _startSingleReview(detail.knowledgeItemId),
-                  icon: const Icon(Icons.mic_rounded, size: 19),
-                  label: const Text('立即语音复验'),
+                  icon: Icon(
+                    detail.isListeningIntent
+                        ? Icons.headphones_rounded
+                        : Icons.mic_rounded,
+                    size: 19,
+                  ),
+                  label: Text(
+                    detail.isListeningIntent ? '立即听力复验' : '立即语音复验',
+                  ),
                 ),
               ),
             ),
@@ -169,7 +178,10 @@ class _KnowledgeDetailScreenState extends ConsumerState<KnowledgeDetailScreen> {
         children: [
           _buildHeroCard(detail),
           const SizedBox(height: 14),
-          _buildUsageAndExampleCard(detail),
+          if (detail.isListeningIntent)
+            _buildListeningVariantsAndResponses(detail)
+          else
+            _buildUsageAndExampleCard(detail),
           if (detail.sources.isNotEmpty) ...[
             const SizedBox(height: 18),
             _SectionHeading(
@@ -240,59 +252,100 @@ class _KnowledgeDetailScreenState extends ConsumerState<KnowledgeDetailScreen> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                MasteryBadge(state: detail.masteryState),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceMuted,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    usageSlotLabel(detail.usageSlot),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.inkSecondary,
+                if (detail.isListeningIntent)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.brandPrimarySoft,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text(
+                      '听懂对方',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.brandPrimary,
+                      ),
                     ),
                   ),
-                ),
+                MasteryBadge(state: detail.masteryState),
+                if (!detail.isListeningIntent)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceMuted,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      usageSlotLabel(detail.usageSlot),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                  ),
               ],
             ),
             const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    detail.expression,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.inkPrimary,
-                      height: 1.3,
+            if (detail.isListeningIntent) ...[
+              Text(
+                detail.meaningZh,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.inkPrimary,
+                  height: 1.3,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '标准说法：${detail.expression}',
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: AppColors.inkSecondary,
+                  height: 1.4,
+                ),
+              ),
+            ] else ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      detail.expression,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkPrimary,
+                        height: 1.3,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                SpeakIconButton(
-                  isPlaying: _speakingKey == 'expression',
-                  onTap: () => _speak('expression', detail.expression),
-                  tooltip: '朗读表达',
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              detail.meaningZh,
-              style: const TextStyle(
-                fontSize: 14.5,
-                color: AppColors.inkSecondary,
-                height: 1.45,
+                  const SizedBox(width: 12),
+                  SpeakIconButton(
+                    isPlaying: _speakingKey == 'expression',
+                    onTap: () => _speak('expression', detail.expression),
+                    tooltip: '朗读表达',
+                  ),
+                ],
               ),
-            ),
+              const SizedBox(height: 6),
+              Text(
+                detail.meaningZh,
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  color: AppColors.inkSecondary,
+                  height: 1.45,
+                ),
+              ),
+            ],
             if (detail.lastReviewedAt != null || detail.nextReviewAt != null) ...[
               const SizedBox(height: 12),
               const Divider(),
@@ -323,6 +376,150 @@ class _KnowledgeDetailScreenState extends ConsumerState<KnowledgeDetailScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildListeningVariantsAndResponses(KnowledgeDetailData detail) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '对方常见说法变体',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (var i = 0; i < detail.variants.length; i++) ...[
+                  if (i > 0) const Divider(height: 16),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              detail.variants[i].styleLabel,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.inkMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              detail.variants[i].text,
+                              style: const TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.inkPrimary,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SpeakIconButton(
+                        isPlaying: _speakingKey == 'var_${detail.variants[i].id}',
+                        onTap: () => _speak(
+                          'var_${detail.variants[i].id}',
+                          detail.variants[i].text,
+                        ),
+                        tooltip: '朗读变体',
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '应对建议',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  detail.usageNote,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    color: AppColors.inkSecondary,
+                    height: 1.5,
+                  ),
+                ),
+                if (detail.suggestedResponses.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Divider(),
+                  const SizedBox(height: 10),
+                  for (var i = 0; i < detail.suggestedResponses.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                detail.suggestedResponses[i].en,
+                                style: const TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.inkPrimary,
+                                  height: 1.4,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                detail.suggestedResponses[i].zh,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.inkSecondary,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SpeakIconButton(
+                          isPlaying: _speakingKey == 'resp_$i',
+                          onTap: () => _speak(
+                            'resp_$i',
+                            detail.suggestedResponses[i].en,
+                          ),
+                          tooltip: '朗读应对表达',
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 

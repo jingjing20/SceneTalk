@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../auth/auth_controller.dart';
@@ -12,11 +13,67 @@ import 'scenario_models.dart';
 import 'scenario_providers.dart';
 import 'scenario_repository.dart';
 
-class ScenariosHomeScreen extends ConsumerWidget {
+class ScenariosHomeScreen extends ConsumerStatefulWidget {
   const ScenariosHomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ScenariosHomeScreen> createState() =>
+      _ScenariosHomeScreenState();
+}
+
+class _ScenariosHomeScreenState extends ConsumerState<ScenariosHomeScreen> {
+  static const _uuid = Uuid();
+  String? _openingPresetCode;
+
+  Future<void> _openPresetDirectly(ScenarioPreset preset) async {
+    if (_openingPresetCode != null) return;
+
+    final existingScenarios =
+        ref.read(scenarioListProvider).asData?.value ?? const <ScenarioSummary>[];
+    ScenarioSummary? existing;
+    for (final item in existingScenarios) {
+      if (item.presetCode == preset.presetCode) {
+        existing = item;
+        break;
+      }
+    }
+
+    if (existing != null) {
+      await context.push('/scenarios/${existing.id}');
+      if (mounted) {
+        ref.invalidate(scenarioListProvider);
+        ref.invalidate(reviewSummaryProvider);
+      }
+      return;
+    }
+
+    setState(() => _openingPresetCode = preset.presetCode);
+    try {
+      final created = await ref.read(scenarioRepositoryProvider).createScenario(
+            rawInput: preset.defaultInput,
+            presetCode: preset.presetCode,
+            idempotencyKey: 'preset-${preset.presetCode}-${_uuid.v4()}',
+          );
+      if (!mounted) return;
+      setState(() => _openingPresetCode = null);
+      ref.invalidate(scenarioListProvider);
+      ref.invalidate(reviewSummaryProvider);
+      await context.push('/scenarios/${created.scenarioId}');
+      if (mounted) {
+        ref.invalidate(scenarioListProvider);
+        ref.invalidate(reviewSummaryProvider);
+      }
+    } on ApiFailure catch (error) {
+      if (!mounted) return;
+      setState(() => _openingPresetCode = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final presetsAsync = ref.watch(scenarioPresetsProvider);
     final scenariosAsync = ref.watch(scenarioListProvider);
     final profileAsync = ref.watch(profileProvider);
@@ -152,12 +209,11 @@ class ScenariosHomeScreen extends ConsumerWidget {
                   itemCount: presets.length,
                   separatorBuilder: (_, _) => const SizedBox(width: 12),
                   itemBuilder: (context, index) {
+                    final preset = presets[index];
                     return _PresetCard(
-                      preset: presets[index],
-                      onTap: () => context.push(
-                        '/scenarios/new',
-                        extra: presets[index],
-                      ),
+                      preset: preset,
+                      loading: _openingPresetCode == preset.presetCode,
+                      onTap: () => _openPresetDirectly(preset),
                     );
                   },
                 ),
@@ -313,10 +369,15 @@ class ScenariosHomeScreen extends ConsumerWidget {
 }
 
 class _PresetCard extends StatelessWidget {
-  const _PresetCard({required this.preset, required this.onTap});
+  const _PresetCard({
+    required this.preset,
+    required this.onTap,
+    this.loading = false,
+  });
 
   final ScenarioPreset preset;
   final VoidCallback onTap;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -325,7 +386,7 @@ class _PresetCard extends StatelessWidget {
       child: Card(
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onTap,
+          onTap: loading ? null : onTap,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -342,11 +403,20 @@ class _PresetCard extends StatelessWidget {
                         color: AppColors.brandPrimarySoft,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Icon(
-                        _iconForPreset(preset.presetCode),
-                        size: 18,
-                        color: AppColors.brandPrimary,
-                      ),
+                      child: loading
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.brandPrimary,
+                              ),
+                            )
+                          : Icon(
+                              _iconForPreset(preset.presetCode),
+                              size: 18,
+                              color: AppColors.brandPrimary,
+                            ),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(

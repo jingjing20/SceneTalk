@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import 'learning_models.dart';
 import 'learning_repository.dart';
 import 'tts_service.dart';
+import 'widgets/listening_comprehension_section.dart';
 import 'widgets/shadowing_practice_sheet.dart';
 
 class LessonLearningScreen extends ConsumerStatefulWidget {
@@ -105,9 +106,14 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
         _loadError = null;
         _checkedIds = response.progress.checkedItemIds.toSet();
         if (!_sectionInitialized) {
-          _activeSection = response.progress.lastSection == 'dialogue'
-              ? 'dialogue'
-              : 'expressions';
+          final savedSection = response.progress.lastSection;
+          if (savedSection == 'dialogue') {
+            _activeSection = 'dialogue';
+          } else if (savedSection == 'listening') {
+            _activeSection = 'listening';
+          } else {
+            _activeSection = 'expressions';
+          }
           _sectionInitialized = true;
         }
       });
@@ -496,7 +502,7 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'AI 正在结合你的水平整理 10–14 条核心听说表达与完整情景对话，通常需要 10–30 秒。切后台或退出重进会自动恢复。',
+                    'AI 正在结合你的水平整理核心表达、对方常说意图与完整情景对话，通常需要 10–30 秒。切后台或退出重进会自动恢复。',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13,
@@ -702,6 +708,13 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
                     ),
                     Expanded(
                       child: _SectionTabButton(
+                        label: '听懂对方 (${content.listeningIntents.length})',
+                        active: _activeSection == 'listening',
+                        onTap: () => _switchSection('listening'),
+                      ),
+                    ),
+                    Expanded(
+                      child: _SectionTabButton(
                         label: '情景对话 (${content.dialogue.turns.length} 轮)',
                         active: _activeSection == 'dialogue',
                         onTap: () => _switchSection('dialogue'),
@@ -716,7 +729,14 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
         Expanded(
           child: _activeSection == 'expressions'
               ? _buildExpressionsTab(content)
-              : _buildDialogueTab(content.dialogue),
+              : _activeSection == 'listening'
+                  ? ListeningComprehensionSection(
+                      lessonId: widget.lessonId,
+                      intents: content.listeningIntents,
+                      tts: _tts,
+                      onGoToDialogue: () => _switchSection('dialogue'),
+                    )
+                  : _buildDialogueTab(content.dialogue),
         ),
       ],
     );
@@ -776,12 +796,10 @@ class _LessonLearningScreenState extends ConsumerState<LessonLearningScreen>
                 speakingExample: _speakingKey == exampleKey,
                 onSpeakPhrase: () => _speakLine(phraseKey, expr.english),
                 onSpeakExample: () => _speakLine(exampleKey, expr.exampleEn),
-                onShadow: expr.isSpeaking
-                    ? () => _openShadowingSheet(
-                          targetText: expr.english,
-                          meaningZh: expr.meaningZh,
-                        )
-                    : null,
+                onShadow: () => _openShadowingSheet(
+                  targetText: expr.english,
+                  meaningZh: expr.meaningZh,
+                ),
                 onToggleChecked: () =>
                     _toggleExpressionChecked(expr.knowledgeItemId),
               ),
@@ -1311,7 +1329,6 @@ class _ExpressionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isSpeakingRole = expression.isSpeaking;
     final slotLabel = switch (expression.usageSlot) {
       'sentence' => '整句',
       'pattern' => '句型',
@@ -1340,19 +1357,15 @@ class _ExpressionCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: isSpeakingRole
-                      ? AppColors.brandPrimarySoft
-                      : AppColors.brandAccentSoft,
+                  color: AppColors.brandPrimarySoft,
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: Text(
-                  isSpeakingRole ? '我说' : '对方问',
+                child: const Text(
+                  '我说',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: isSpeakingRole
-                        ? AppColors.brandPrimary
-                        : AppColors.brandAccent,
+                    color: AppColors.brandPrimary,
                   ),
                 ),
               ),

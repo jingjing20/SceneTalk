@@ -39,6 +39,7 @@ class _KnowledgeHubScreenState extends ConsumerState<KnowledgeHubScreen>
   List<KnowledgeScenarioOptionData> _itemScenarios = const [];
   List<KnowledgeListItemData> _items = const [];
   String? _selectedItemScenarioId;
+  String? _selectedKind;
   String? _selectedMasteryState;
   String _itemsQuery = '';
   bool _loadingItems = true;
@@ -139,6 +140,7 @@ class _KnowledgeHubScreenState extends ConsumerState<KnowledgeHubScreen>
       final page = await ref.read(knowledgeRepositoryProvider).fetchItems(
             query: _itemsQuery,
             scenarioId: _selectedItemScenarioId,
+            kind: _selectedKind,
             masteryState: _selectedMasteryState,
             limit: _pageSize,
             offset: offset,
@@ -236,6 +238,7 @@ class _KnowledgeHubScreenState extends ConsumerState<KnowledgeHubScreen>
     setState(() {
       _itemsQuery = '';
       _selectedItemScenarioId = null;
+      _selectedKind = null;
       _selectedMasteryState = null;
     });
     unawaited(_loadItems(reset: true));
@@ -354,9 +357,15 @@ class _KnowledgeHubScreenState extends ConsumerState<KnowledgeHubScreen>
       ('retained', '长期巩固'),
       if ((_summary?.unseenCount ?? 0) > 0) ('unseen', '未接触'),
     ];
+    const kindFilters = <(String?, String)>[
+      (null, '全部'),
+      ('expression', '我要说的'),
+      ('listening_intent', '听懂对方'),
+    ];
     final hasFilter =
         _itemsQuery.isNotEmpty ||
         _selectedItemScenarioId != null ||
+        _selectedKind != null ||
         _selectedMasteryState != null;
     final selectedScenarioTitle = _scenarioTitleById(
       _itemScenarios,
@@ -399,6 +408,24 @@ class _KnowledgeHubScreenState extends ConsumerState<KnowledgeHubScreen>
             ],
           ),
         ),
+        _FilterChipBar(
+          options: kindFilters
+              .map(
+                (entry) => _FilterOption(
+                  value: entry.$1,
+                  label: entry.$2,
+                  count: null,
+                ),
+              )
+              .toList(),
+          selectedValue: _selectedKind,
+          onSelected: (value) {
+            if (_selectedKind == value) return;
+            setState(() => _selectedKind = value);
+            unawaited(_loadItems(reset: true));
+          },
+        ),
+        const SizedBox(height: 6),
         _FilterChipBar(
           options: masteryFilters
               .map(
@@ -945,6 +972,25 @@ class _KnowledgeItemCard extends StatelessWidget {
                           spacing: 6,
                           runSpacing: 6,
                           children: [
+                            if (item.isListeningIntent)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.brandPrimarySoft,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  '听懂对方',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.brandPrimary,
+                                  ),
+                                ),
+                              ),
                             MasteryBadge(state: item.masteryState),
                             if (item.errorCount > 0)
                               Container(

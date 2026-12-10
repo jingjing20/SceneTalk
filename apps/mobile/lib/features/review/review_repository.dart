@@ -102,6 +102,33 @@ class ReviewRepository {
       throw parseApiError(error);
     }
   }
+
+  Future<ReviewAttemptData> submitListeningAttempt({
+    required String knowledgeItemId,
+    required String variantId,
+    required String selectedOptionId,
+    required bool usedAssistance,
+    required String idempotencyKey,
+  }) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/review/items/$knowledgeItemId/attempts',
+        data: {
+          'answerType': 'listening_choice',
+          'variantId': variantId,
+          'selectedOptionId': selectedOptionId,
+          'usedAssistance': usedAssistance,
+          'idempotencyKey': idempotencyKey,
+        },
+        options: Options(receiveTimeout: const Duration(seconds: 25)),
+      );
+      return ReviewAttemptData.fromJson(
+        response.data ?? const <String, dynamic>{},
+      );
+    } catch (error) {
+      throw parseApiError(error);
+    }
+  }
 }
 
 final reviewRepositoryProvider = Provider<ReviewRepository>((ref) {

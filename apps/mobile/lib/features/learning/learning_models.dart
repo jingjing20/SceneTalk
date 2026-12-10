@@ -133,28 +133,175 @@ class LessonDialogueData {
   }
 }
 
+class ListeningVariantItem {
+  const ListeningVariantItem({
+    required this.id,
+    required this.text,
+    required this.style,
+  });
+
+  final String id;
+  final String text;
+  final String style;
+
+  String get styleLabel => switch (style) {
+    'standard' => '标准说法',
+    'casual' => '口语随意',
+    'paraphrase' => '换词改述',
+    _ => style,
+  };
+
+  factory ListeningVariantItem.fromJson(Map<String, dynamic> json) {
+    return ListeningVariantItem(
+      id: json['id']?.toString() ?? '',
+      text: json['text']?.toString() ?? '',
+      style: json['style']?.toString() ?? 'standard',
+    );
+  }
+}
+
+class ListeningOptionItem {
+  const ListeningOptionItem({
+    required this.id,
+    required this.textZh,
+  });
+
+  final String id;
+  final String textZh;
+
+  factory ListeningOptionItem.fromJson(Map<String, dynamic> json) {
+    return ListeningOptionItem(
+      id: json['id']?.toString() ?? '',
+      textZh: json['textZh']?.toString() ?? '',
+    );
+  }
+}
+
+class ListeningSuggestedResponseItem {
+  const ListeningSuggestedResponseItem({
+    required this.en,
+    required this.zh,
+  });
+
+  final String en;
+  final String zh;
+
+  factory ListeningSuggestedResponseItem.fromJson(Map<String, dynamic> json) {
+    return ListeningSuggestedResponseItem(
+      en: json['en']?.toString() ?? '',
+      zh: json['zh']?.toString() ?? '',
+    );
+  }
+}
+
+class ListeningIntentItem {
+  const ListeningIntentItem({
+    required this.knowledgeItemId,
+    required this.meaningZh,
+    required this.usageNote,
+    required this.variants,
+    required this.options,
+    required this.suggestedResponses,
+  });
+
+  final String knowledgeItemId;
+  final String meaningZh;
+  final String usageNote;
+  final List<ListeningVariantItem> variants;
+  final List<ListeningOptionItem> options;
+  final List<ListeningSuggestedResponseItem> suggestedResponses;
+
+  factory ListeningIntentItem.fromJson(Map<String, dynamic> json) {
+    final rawVariants = json['variants'] as List<dynamic>? ?? const [];
+    final rawOptions = json['options'] as List<dynamic>? ?? const [];
+    final rawResponses =
+        json['suggestedResponses'] as List<dynamic>? ?? const [];
+    return ListeningIntentItem(
+      knowledgeItemId: json['knowledgeItemId']?.toString() ?? '',
+      meaningZh: json['meaningZh']?.toString() ?? '',
+      usageNote: json['usageNote']?.toString() ?? '',
+      variants: rawVariants
+          .whereType<Map<String, dynamic>>()
+          .map(ListeningVariantItem.fromJson)
+          .toList(),
+      options: rawOptions
+          .whereType<Map<String, dynamic>>()
+          .map(ListeningOptionItem.fromJson)
+          .toList(),
+      suggestedResponses: rawResponses
+          .whereType<Map<String, dynamic>>()
+          .map(ListeningSuggestedResponseItem.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class ListeningCheckResult {
+  const ListeningCheckResult({
+    required this.evidenceId,
+    required this.outcome,
+    required this.correctOptionId,
+    required this.assistanceLevel,
+    required this.previousMasteryState,
+    required this.newMasteryState,
+    required this.nextReviewAt,
+  });
+
+  final String evidenceId;
+  final String outcome;
+  final String correctOptionId;
+  final String assistanceLevel;
+  final String previousMasteryState;
+  final String newMasteryState;
+  final String? nextReviewAt;
+
+  bool get isPass => outcome == 'pass';
+
+  factory ListeningCheckResult.fromJson(Map<String, dynamic> json) {
+    return ListeningCheckResult(
+      evidenceId: json['evidenceId']?.toString() ?? '',
+      outcome: json['outcome']?.toString() ?? 'fail',
+      correctOptionId: json['correctOptionId']?.toString() ?? '',
+      assistanceLevel: json['assistanceLevel']?.toString() ?? 'none',
+      previousMasteryState:
+          json['previousMasteryState']?.toString() ?? 'exposed',
+      newMasteryState: json['newMasteryState']?.toString() ?? 'exposed',
+      nextReviewAt: json['nextReviewAt']?.toString(),
+    );
+  }
+}
+
 class LessonMaterialContent {
   const LessonMaterialContent({
     required this.lessonOverview,
     required this.groups,
+    this.listeningIntents = const [],
     required this.dialogue,
   });
 
   final String lessonOverview;
   final List<MaterialExpressionGroup> groups;
+  final List<ListeningIntentItem> listeningIntents;
   final LessonDialogueData dialogue;
+
+  bool get hasListeningIntents => listeningIntents.isNotEmpty;
 
   int get totalExpressions =>
       groups.fold<int>(0, (sum, group) => sum + group.expressions.length);
 
   factory LessonMaterialContent.fromJson(Map<String, dynamic> json) {
     final rawGroups = json['groups'] as List<dynamic>? ?? const [];
+    final rawIntents = json['listeningIntents'] as List<dynamic>? ?? const [];
     final rawDialogue = json['dialogue'] as Map<String, dynamic>?;
     return LessonMaterialContent(
       lessonOverview: json['lessonOverview']?.toString() ?? '',
       groups: rawGroups
           .whereType<Map<String, dynamic>>()
           .map(MaterialExpressionGroup.fromJson)
+          .toList(),
+      listeningIntents: rawIntents
+          .whereType<Map<String, dynamic>>()
+          .map(ListeningIntentItem.fromJson)
           .toList(),
       dialogue: rawDialogue != null
           ? LessonDialogueData.fromJson(rawDialogue)

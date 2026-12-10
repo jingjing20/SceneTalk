@@ -1,3 +1,5 @@
+import '../learning/learning_models.dart';
+
 String masteryStateLabel(String state) => switch (state) {
   'unseen' => '未接触',
   'exposed' => '已接触',
@@ -18,6 +20,7 @@ String reviewPriorityLabel(String reason) => switch (reason) {
 class ReviewSummaryPreviewItem {
   const ReviewSummaryPreviewItem({
     required this.knowledgeItemId,
+    this.kind = 'expression',
     required this.expression,
     required this.meaningZh,
     required this.masteryState,
@@ -25,14 +28,18 @@ class ReviewSummaryPreviewItem {
   });
 
   final String knowledgeItemId;
+  final String kind;
   final String expression;
   final String meaningZh;
   final String masteryState;
   final String priorityReason;
 
+  bool get isListeningIntent => kind == 'listening_intent';
+
   factory ReviewSummaryPreviewItem.fromJson(Map<String, dynamic> json) {
     return ReviewSummaryPreviewItem(
       knowledgeItemId: json['knowledgeItemId']?.toString() ?? '',
+      kind: json['kind']?.toString() ?? 'expression',
       expression: json['expression']?.toString() ?? '',
       meaningZh: json['meaningZh']?.toString() ?? '',
       masteryState: json['masteryState']?.toString() ?? 'exposed',
@@ -105,6 +112,7 @@ class ReviewLatestErrorData {
 class ReviewQueueItemData {
   const ReviewQueueItemData({
     required this.knowledgeItemId,
+    this.kind = 'expression',
     required this.expression,
     required this.meaningZh,
     required this.usageSlot,
@@ -118,6 +126,7 @@ class ReviewQueueItemData {
   });
 
   final String knowledgeItemId;
+  final String kind;
   final String expression;
   final String meaningZh;
   final String usageSlot;
@@ -129,10 +138,13 @@ class ReviewQueueItemData {
   final String? lastReviewedAt;
   final String? nextReviewAt;
 
+  bool get isListeningIntent => kind == 'listening_intent';
+
   factory ReviewQueueItemData.fromJson(Map<String, dynamic> json) {
     final rawError = json['latestError'];
     return ReviewQueueItemData(
       knowledgeItemId: json['knowledgeItemId']?.toString() ?? '',
+      kind: json['kind']?.toString() ?? 'expression',
       expression: json['expression']?.toString() ?? '',
       meaningZh: json['meaningZh']?.toString() ?? '',
       usageSlot: json['usageSlot']?.toString() ?? 'sentence',
@@ -214,6 +226,9 @@ class ReviewPromptData {
     required this.hintKeywords,
     required this.hintPattern,
     required this.referenceAnswerEn,
+    this.variantId,
+    this.variantText,
+    this.options = const [],
   });
 
   final String knowledgeItemId;
@@ -226,11 +241,16 @@ class ReviewPromptData {
   final List<String> hintKeywords;
   final String hintPattern;
   final String referenceAnswerEn;
+  final String? variantId;
+  final String? variantText;
+  final List<ListeningOptionItem> options;
 
   bool get isListening => itemType == 'listening_response';
+  bool get isListeningComprehension => itemType == 'listening_comprehension';
 
   factory ReviewPromptData.fromJson(Map<String, dynamic> json) {
     final rawKeywords = json['hintKeywords'] as List<dynamic>? ?? const [];
+    final rawOptions = json['options'] as List<dynamic>? ?? const [];
     return ReviewPromptData(
       knowledgeItemId: json['knowledgeItemId']?.toString() ?? '',
       expression: json['expression']?.toString() ?? '',
@@ -242,6 +262,12 @@ class ReviewPromptData {
       hintKeywords: rawKeywords.map((e) => e.toString()).toList(),
       hintPattern: json['hintPattern']?.toString() ?? '',
       referenceAnswerEn: json['referenceAnswerEn']?.toString() ?? '',
+      variantId: json['variantId']?.toString(),
+      variantText: json['variantText']?.toString(),
+      options: rawOptions
+          .whereType<Map<String, dynamic>>()
+          .map(ListeningOptionItem.fromJson)
+          .toList(),
     );
   }
 }
@@ -291,6 +317,11 @@ class ReviewAttemptData {
     required this.newMasteryState,
     required this.nextReviewAt,
     required this.createdAt,
+    this.correctOptionId,
+    this.meaningZh,
+    this.usageNote,
+    this.variants = const [],
+    this.suggestedResponses = const [],
   });
 
   final String evidenceId;
@@ -304,9 +335,17 @@ class ReviewAttemptData {
   final String newMasteryState;
   final String? nextReviewAt;
   final String createdAt;
+  final String? correctOptionId;
+  final String? meaningZh;
+  final String? usageNote;
+  final List<ListeningVariantItem> variants;
+  final List<ListeningSuggestedResponseItem> suggestedResponses;
 
   factory ReviewAttemptData.fromJson(Map<String, dynamic> json) {
     final rawCorrections = json['corrections'] as List<dynamic>? ?? const [];
+    final rawVariants = json['variants'] as List<dynamic>? ?? const [];
+    final rawResponses =
+        json['suggestedResponses'] as List<dynamic>? ?? const [];
     return ReviewAttemptData(
       evidenceId: json['evidenceId']?.toString() ?? '',
       outcome: json['outcome']?.toString() ?? 'partial',
@@ -323,6 +362,17 @@ class ReviewAttemptData {
       newMasteryState: json['newMasteryState']?.toString() ?? 'exposed',
       nextReviewAt: json['nextReviewAt']?.toString(),
       createdAt: json['createdAt']?.toString() ?? '',
+      correctOptionId: json['correctOptionId']?.toString(),
+      meaningZh: json['meaningZh']?.toString(),
+      usageNote: json['usageNote']?.toString(),
+      variants: rawVariants
+          .whereType<Map<String, dynamic>>()
+          .map(ListeningVariantItem.fromJson)
+          .toList(),
+      suggestedResponses: rawResponses
+          .whereType<Map<String, dynamic>>()
+          .map(ListeningSuggestedResponseItem.fromJson)
+          .toList(),
     );
   }
 }
