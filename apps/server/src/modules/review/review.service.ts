@@ -26,6 +26,7 @@ import {
   SpeechTranscriptionService,
   UploadedAudioFile,
 } from '../../ai/speech-transcription.service';
+import { isPrismaUniqueConstraintError } from '../../infra/prisma/prisma-errors';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { RedisService } from '../../infra/redis/redis.service';
 import { MasteryDerivationService } from './mastery-derivation.service';
@@ -403,8 +404,10 @@ export class ReviewService {
       reasonZh: c.reasonZh,
     }));
 
-    const { evidence, recomputed } = await this.prisma.$transaction(
-      async (tx) => {
+    let evidence;
+    let recomputed;
+    try {
+      const saved = await this.prisma.$transaction(async (tx) => {
         const createdEvidence = await tx.evidenceRecord.create({
           data: {
             userId,
@@ -476,8 +479,35 @@ export class ReviewService {
             nextReviewAt: nextReviewAtIso,
           },
         };
-      },
-    );
+      });
+      evidence = saved.evidence;
+      recomputed = saved.recomputed;
+    } catch (error) {
+      if (isPrismaUniqueConstraintError(error)) {
+        const persisted = await this.prisma.evidenceRecord.findUnique({
+          where: {
+            userId_knowledgeItemId_sourceType_idempotencyKey: {
+              userId,
+              knowledgeItemId: item.id,
+              sourceType: EvidenceSourceType.review,
+              idempotencyKey,
+            },
+          },
+        });
+        if (persisted) {
+          const latestItem = await this.prisma.knowledgeItem.findFirst({
+            where: { id: item.id, userId },
+            select: { masteryState: true, nextReviewAt: true },
+          });
+          return this.mapStoredReviewAttempt(
+            persisted,
+            latestItem?.masteryState ?? item.masteryState,
+            latestItem?.nextReviewAt ?? item.nextReviewAt,
+          );
+        }
+      }
+      throw error;
+    }
 
     await this.clearCachedReviewPrompt(userId, item.id);
 
@@ -497,8 +527,6 @@ export class ReviewService {
   }
 
   private async loadClassifiedItems(userId: string) {
-    await this.masteryDerivation.syncUntrackedItemsForUser(userId);
-
     const now = new Date();
     const items = await this.prisma.knowledgeItem.findMany({
       where: { userId },
