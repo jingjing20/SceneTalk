@@ -32,6 +32,7 @@ class ScenarioSummary {
   const ScenarioSummary({
     required this.id,
     required this.title,
+    this.presetCode,
     required this.latestPathStatus,
     required this.lessonCount,
     required this.completedLessonCount,
@@ -42,6 +43,7 @@ class ScenarioSummary {
 
   final String id;
   final String title;
+  final String? presetCode;
   final String? latestPathStatus;
   final int lessonCount;
   final int completedLessonCount;
@@ -67,6 +69,7 @@ class ScenarioSummary {
     return ScenarioSummary(
       id: json['id']?.toString() ?? '',
       title: json['title']?.toString() ?? '',
+      presetCode: json['presetCode']?.toString(),
       latestPathStatus: json['latestPathStatus']?.toString(),
       lessonCount: (json['lessonCount'] as num?)?.toInt() ?? 0,
       completedLessonCount:

@@ -76,6 +76,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
   String _visibleAssistTier = 'none';
 
   final Set<String> _revealedTranslationIds = {};
+  final Set<String> _revealedEnglishTurnIds = {};
   String? _speakingKey;
   SpeechSpeed _speechSpeed = SpeechSpeed.normal;
 
@@ -106,6 +107,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
       _pendingSttDurationMs = null;
       _pendingTurnIdempotencyKey = null;
       _revealedTranslationIds.clear();
+      _revealedEnglishTurnIds.clear();
       _loadLatestOrStart();
     }
   }
@@ -212,6 +214,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
       _pendingSttDurationMs = null;
       _pendingTurnIdempotencyKey = null;
       _revealedTranslationIds.clear();
+      _revealedEnglishTurnIds.clear();
     });
 
     try {
@@ -839,6 +842,16 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
     });
   }
 
+  void _toggleEnglishReveal(String turnId) {
+    setState(() {
+      if (_revealedEnglishTurnIds.contains(turnId)) {
+        _revealedEnglishTurnIds.remove(turnId);
+      } else {
+        _revealedEnglishTurnIds.add(turnId);
+      }
+    });
+  }
+
   Widget _buildActiveConversationView(ConversationSessionData session) {
     final latestHint = session.latestCoachHint;
     final turnLimitReached = session.turnCount >= session.maxTurns;
@@ -867,6 +880,10 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
                   partnerRole: session.partnerRole,
                   isSpeaking: _speakingKey == 'turn_${turn.id}',
                   showTranslation: _revealedTranslationIds.contains(turn.id),
+                  hideEnglishByDefault: _isExam,
+                  englishRevealed:
+                      !_isExam || _revealedEnglishTurnIds.contains(turn.id),
+                  onToggleEnglish: () => _toggleEnglishReveal(turn.id),
                   onSpeak: () => _speakLine('turn_${turn.id}', turn.textEn),
                   onToggleTranslation: () => _toggleTranslation(turn.id),
                 ),

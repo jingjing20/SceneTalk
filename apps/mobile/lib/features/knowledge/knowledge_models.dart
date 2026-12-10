@@ -1,3 +1,5 @@
+import '../learning/learning_models.dart';
+
 String usageSlotLabel(String slot) => switch (slot) {
   'phrase' => '核心短语',
   'sentence' => '实用整句',
@@ -80,6 +82,7 @@ class KnowledgeSummaryData {
 class KnowledgeListItemData {
   const KnowledgeListItemData({
     required this.knowledgeItemId,
+    this.kind = 'expression',
     required this.expression,
     required this.meaningZh,
     required this.usageSlot,
@@ -96,6 +99,7 @@ class KnowledgeListItemData {
   });
 
   final String knowledgeItemId;
+  final String kind;
   final String expression;
   final String meaningZh;
   final String usageSlot;
@@ -110,6 +114,8 @@ class KnowledgeListItemData {
   final DateTime? lastReviewedAt;
   final DateTime? nextReviewAt;
 
+  bool get isListeningIntent => kind == 'listening_intent';
+
   String? get sourceLabel {
     if (sourceScenarioTitle != null && sourceLessonTitle != null) {
       return '$sourceScenarioTitle · $sourceLessonTitle';
@@ -120,6 +126,7 @@ class KnowledgeListItemData {
   factory KnowledgeListItemData.fromJson(Map<String, dynamic> json) {
     return KnowledgeListItemData(
       knowledgeItemId: json['knowledgeItemId']?.toString() ?? '',
+      kind: json['kind']?.toString() ?? 'expression',
       expression: json['expression']?.toString() ?? '',
       meaningZh: json['meaningZh']?.toString() ?? '',
       usageSlot: json['usageSlot']?.toString() ?? 'sentence',
@@ -295,12 +302,15 @@ class KnowledgeDetailErrorData {
 class KnowledgeDetailData {
   const KnowledgeDetailData({
     required this.knowledgeItemId,
+    this.kind = 'expression',
     required this.expression,
     required this.meaningZh,
     required this.usageSlot,
     required this.usageNote,
     required this.exampleEn,
     required this.exampleZh,
+    this.variants = const [],
+    this.suggestedResponses = const [],
     required this.masteryState,
     required this.lastReviewedAt,
     required this.nextReviewAt,
@@ -310,12 +320,15 @@ class KnowledgeDetailData {
   });
 
   final String knowledgeItemId;
+  final String kind;
   final String expression;
   final String meaningZh;
   final String usageSlot;
   final String usageNote;
   final String exampleEn;
   final String exampleZh;
+  final List<ListeningVariantItem> variants;
+  final List<ListeningSuggestedResponseItem> suggestedResponses;
   final String masteryState;
   final DateTime? lastReviewedAt;
   final DateTime? nextReviewAt;
@@ -323,18 +336,32 @@ class KnowledgeDetailData {
   final List<KnowledgeEvidenceData> evidences;
   final List<KnowledgeDetailErrorData> errors;
 
+  bool get isListeningIntent => kind == 'listening_intent';
+
   factory KnowledgeDetailData.fromJson(Map<String, dynamic> json) {
     final rawSources = json['sources'] as List<dynamic>? ?? const [];
     final rawEvidences = json['evidences'] as List<dynamic>? ?? const [];
     final rawErrors = json['errors'] as List<dynamic>? ?? const [];
+    final rawVariants = json['variants'] as List<dynamic>? ?? const [];
+    final rawResponses =
+        json['suggestedResponses'] as List<dynamic>? ?? const [];
     return KnowledgeDetailData(
       knowledgeItemId: json['knowledgeItemId']?.toString() ?? '',
+      kind: json['kind']?.toString() ?? 'expression',
       expression: json['expression']?.toString() ?? '',
       meaningZh: json['meaningZh']?.toString() ?? '',
       usageSlot: json['usageSlot']?.toString() ?? 'sentence',
       usageNote: json['usageNote']?.toString() ?? '',
       exampleEn: json['exampleEn']?.toString() ?? '',
       exampleZh: json['exampleZh']?.toString() ?? '',
+      variants: rawVariants
+          .whereType<Map<String, dynamic>>()
+          .map(ListeningVariantItem.fromJson)
+          .toList(),
+      suggestedResponses: rawResponses
+          .whereType<Map<String, dynamic>>()
+          .map(ListeningSuggestedResponseItem.fromJson)
+          .toList(),
       masteryState: json['masteryState']?.toString() ?? 'exposed',
       lastReviewedAt: _parseDateTime(json['lastReviewedAt']),
       nextReviewAt: _parseDateTime(json['nextReviewAt']),

@@ -61,6 +61,33 @@ class LearningRepository {
     }
   }
 
+  Future<ListeningCheckResult> submitListeningCheck({
+    required String lessonId,
+    required String knowledgeItemId,
+    required String variantId,
+    required String selectedOptionId,
+    required bool usedAssistance,
+    required String idempotencyKey,
+  }) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/lessons/$lessonId/listening-checks',
+        data: {
+          'knowledgeItemId': knowledgeItemId,
+          'variantId': variantId,
+          'selectedOptionId': selectedOptionId,
+          'usedAssistance': usedAssistance,
+          'idempotencyKey': idempotencyKey,
+        },
+      );
+      return ListeningCheckResult.fromJson(
+        response.data ?? const <String, dynamic>{},
+      );
+    } catch (error) {
+      throw parseApiError(error);
+    }
+  }
+
   Future<ShadowingCheckResult> checkShadowing({
     required String lessonId,
     required String targetText,

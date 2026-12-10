@@ -10,6 +10,7 @@ import 'review_models.dart';
 import 'review_repository.dart';
 import 'widgets/review_answer_dock.dart';
 import 'widgets/review_feedback_section.dart';
+import 'widgets/review_listening_panel.dart';
 import 'widgets/review_prompt_card.dart';
 import 'widgets/review_queue_list_view.dart';
 
@@ -57,6 +58,9 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   bool _showHint = false;
   bool _showReference = false;
   bool _revealPartnerLine = false;
+  String? _selectedListeningOptionId;
+  bool _listeningUsedAssistance = false;
+  bool _listeningShowTranscript = false;
   String? _speakingKey;
   SpeechSpeed _speechSpeed = SpeechSpeed.normal;
   int _promptRequestSeq = 0;
@@ -154,6 +158,9 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
       _showHint = false;
       _showReference = false;
       _revealPartnerLine = false;
+      _selectedListeningOptionId = null;
+      _listeningUsedAssistance = false;
+      _listeningShowTranscript = false;
       _speakingKey = null;
       _answerController.clear();
     });
@@ -169,7 +176,16 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
         _currentPrompt = prompt;
         _loadingPrompt = false;
       });
-      if (prompt.isListening &&
+      if (prompt.isListeningComprehension &&
+          (prompt.variantText?.isNotEmpty ?? false)) {
+        unawaited(
+          _speakLineWithSpeed(
+            'listen_normal',
+            prompt.variantText!,
+            SpeechSpeed.normal,
+          ),
+        );
+      } else if (prompt.isListening &&
           prompt.partnerLineEn != null &&
           prompt.partnerLineEn!.isNotEmpty) {
         unawaited(_speakLine('partner', prompt.partnerLineEn!));
@@ -360,6 +376,51 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
     }
   }
 
+  Future<void> _submitListeningChoice() async {
+    final prompt = _currentPrompt;
+    final optionId = _selectedListeningOptionId;
+    final variantId = prompt?.variantId;
+    if (prompt == null ||
+        optionId == null ||
+        variantId == null ||
+        _submitting) {
+      return;
+    }
+
+    final idempotencyKey = _pendingAttemptIdempotencyKey ??= _uuid.v4();
+    await _tts.stop();
+    setState(() {
+      _submitting = true;
+      _practiceError = null;
+      _speakingKey = null;
+    });
+
+    try {
+      final result = await ref
+          .read(reviewRepositoryProvider)
+          .submitListeningAttempt(
+            knowledgeItemId: prompt.knowledgeItemId,
+            variantId: variantId,
+            selectedOptionId: optionId,
+            usedAssistance: _listeningUsedAssistance,
+            idempotencyKey: idempotencyKey,
+          );
+      if (!mounted) return;
+      setState(() {
+        _currentResult = result;
+        _submitting = false;
+        _pendingAttemptIdempotencyKey = null;
+      });
+      ref.invalidate(reviewSummaryProvider);
+    } on ApiFailure catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _practiceError = error.message;
+      });
+    }
+  }
+
   void _retryCurrentItem() {
     setState(() {
       _resetVoiceInputState();
@@ -414,6 +475,27 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
     }
   }
 
+  Future<void> _speakLineWithSpeed(
+    String key,
+    String text,
+    SpeechSpeed speed,
+  ) async {
+    if (text.trim().isEmpty) return;
+    if (_speakingKey == key) {
+      await _tts.stop();
+      if (mounted) setState(() => _speakingKey = null);
+      return;
+    }
+    setState(() => _speakingKey = key);
+    try {
+      await _tts.speak(text, speed: speed);
+    } finally {
+      if (mounted && _speakingKey == key) {
+        setState(() => _speakingKey = null);
+      }
+    }
+  }
+
   Future<void> _speakLine(String key, String text) async {
     if (text.trim().isEmpty) return;
     if (_speakingKey == key) {
@@ -445,12 +527,15 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
         title: Text(
           _inPracticeMode
               ? _isSingleItemLaunch
-                  ? '单条表达语音复验'
+                  ? (_currentPrompt?.isListeningComprehension == true
+                      ? '单条听力复验'
+                      : '单条表达语音复验')
                   : '变化语境复验 (${_sessionIndex + 1}/${_sessionItemIds.length})'
               : '今日复习与掌握度',
         ),
         actions: [
-          if (_inPracticeMode)
+          if (_inPracticeMode &&
+              !(_currentPrompt?.isListeningComprehension ?? false))
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: InkWell(
@@ -614,6 +699,71 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
 
     final prompt = _currentPrompt!;
     final result = _currentResult;
+
+    if (prompt.isListeningComprehension) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        children: [
+          ReviewListeningPanel(
+            prompt: prompt,
+            result: result,
+            selectedOptionId: _selectedListeningOptionId,
+            usedAssistance: _listeningUsedAssistance,
+            showTranscript: _listeningShowTranscript,
+            submitting: _submitting,
+            errorMessage: _practiceError,
+            speakingKey: _speakingKey,
+            hasNextItem: _sessionIndex + 1 < _sessionItemIds.length,
+            isSingleItemLaunch: _isSingleItemLaunch,
+            onPlayNormal: () {
+              if (prompt.variantText != null) {
+                unawaited(
+                  _speakLineWithSpeed(
+                    'listen_normal',
+                    prompt.variantText!,
+                    SpeechSpeed.normal,
+                  ),
+                );
+              }
+            },
+            onPlaySlow: () {
+              if (!_listeningUsedAssistance) {
+                setState(() => _listeningUsedAssistance = true);
+              }
+              if (prompt.variantText != null) {
+                unawaited(
+                  _speakLineWithSpeed(
+                    'listen_slow',
+                    prompt.variantText!,
+                    SpeechSpeed.slow,
+                  ),
+                );
+              }
+            },
+            onRevealTranscript: () {
+              setState(() {
+                _listeningShowTranscript = true;
+                _listeningUsedAssistance = true;
+              });
+            },
+            onSelectOption: (optionId) {
+              if (_submitting || _currentResult != null) return;
+              setState(() {
+                if (_selectedListeningOptionId != optionId) {
+                  _selectedListeningOptionId = optionId;
+                  _pendingAttemptIdempotencyKey = null;
+                }
+                _practiceError = null;
+              });
+            },
+            onSubmit: _submitListeningChoice,
+            onSpeakText: (key, text, speed) =>
+                unawaited(_speakLineWithSpeed(key, text, speed)),
+            onNextOrFinish: _goNextOrFinish,
+          ),
+        ],
+      );
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),

@@ -11,6 +11,7 @@ class KnowledgeRepository {
   Future<KnowledgeListPageData> fetchItems({
     String? query,
     String? scenarioId,
+    String? kind,
     String? masteryState,
     int limit = 30,
     int offset = 0,
@@ -26,6 +27,9 @@ class KnowledgeRepository {
       }
       if (scenarioId != null && scenarioId.isNotEmpty) {
         params['scenarioId'] = scenarioId;
+      }
+      if (kind != null && kind.isNotEmpty) {
+        params['kind'] = kind;
       }
       if (masteryState != null && masteryState.isNotEmpty) {
         params['masteryState'] = masteryState;

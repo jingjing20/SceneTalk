@@ -11,6 +11,9 @@ class ConversationTurnBubble extends StatelessWidget {
     required this.showTranslation,
     required this.onSpeak,
     required this.onToggleTranslation,
+    this.hideEnglishByDefault = false,
+    this.englishRevealed = true,
+    this.onToggleEnglish,
   });
 
   final ConversationTurnData turn;
@@ -19,6 +22,9 @@ class ConversationTurnBubble extends StatelessWidget {
   final bool showTranslation;
   final VoidCallback onSpeak;
   final VoidCallback onToggleTranslation;
+  final bool hideEnglishByDefault;
+  final bool englishRevealed;
+  final VoidCallback? onToggleEnglish;
 
   @override
   Widget build(BuildContext context) {
@@ -156,7 +162,8 @@ class ConversationTurnBubble extends StatelessWidget {
                       ),
                     ),
                     if (turn.translationZh != null &&
-                        turn.translationZh!.isNotEmpty) ...[
+                        turn.translationZh!.isNotEmpty &&
+                        (!hideEnglishByDefault || englishRevealed)) ...[
                       const SizedBox(width: 6),
                       InkWell(
                         onTap: onToggleTranslation,
@@ -188,20 +195,80 @@ class ConversationTurnBubble extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                InkWell(
-                  onTap: onSpeak,
-                  borderRadius: BorderRadius.circular(6),
-                  child: Text(
-                    turn.textEn,
-                    style: const TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.inkPrimary,
-                      height: 1.42,
+                if (hideEnglishByDefault && !englishRevealed)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          onTap: onSpeak,
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceMuted,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  isSpeaking
+                                      ? Icons.graphic_eq_rounded
+                                      : Icons.play_arrow_rounded,
+                                  size: 18,
+                                  color: AppColors.brandPrimary,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  isSpeaking ? '正在播放语音...' : '点击重听对方语音',
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.inkPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: onToggleEnglish,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text(
+                          '查看原文',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  InkWell(
+                    onTap: onSpeak,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Text(
+                      turn.textEn,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.inkPrimary,
+                        height: 1.42,
+                      ),
                     ),
                   ),
-                ),
-                if (showTranslation && turn.translationZh != null) ...[
+                if (showTranslation &&
+                    turn.translationZh != null &&
+                    (!hideEnglishByDefault || englishRevealed)) ...[
                   const SizedBox(height: 8),
                   Container(
                     width: double.infinity,

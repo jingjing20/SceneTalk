@@ -90,8 +90,8 @@ class TtsService {
     await _applyRate();
   }
 
-  Future<void> _applyRate() async {
-    final rate = _rateForPlatform(_speed);
+  Future<void> _applyRate([SpeechSpeed? speedOverride]) async {
+    final rate = _rateForPlatform(speedOverride ?? _speed);
     try {
       await _tts.setSpeechRate(rate);
     } catch (_) {}
@@ -104,7 +104,7 @@ class TtsService {
     return speed == SpeechSpeed.slow ? 0.38 : 0.50;
   }
 
-  Future<void> speak(String text) async {
+  Future<void> speak(String text, {SpeechSpeed? speed}) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || _disposed) return;
 
@@ -113,7 +113,7 @@ class TtsService {
     await _stopActiveOutputs();
     if (session != _playbackSession || _disposed) return;
 
-    await _speakSingleLine(trimmed, session);
+    await _speakSingleLine(trimmed, session, speedOverride: speed);
   }
 
   Future<void> playSequence({
@@ -142,11 +142,23 @@ class TtsService {
     }
   }
 
-  Future<void> _speakSingleLine(String text, int session) async {
+  Future<void> _speakSingleLine(
+    String text,
+    int session, {
+    SpeechSpeed? speedOverride,
+  }) async {
     if (text.isEmpty || session != _playbackSession || _disposed) return;
 
+    final effectiveSpeed = speedOverride ?? _speed;
+    final effectiveSpeedKey =
+        effectiveSpeed == SpeechSpeed.slow ? 'slow' : 'normal';
+
     if (!kIsWeb && dio != null) {
-      final cachedFile = await _getOrFetchAudioFile(text, _speedKey, session);
+      final cachedFile = await _getOrFetchAudioFile(
+        text,
+        effectiveSpeedKey,
+        session,
+      );
       if (session != _playbackSession || _disposed) return;
       if (cachedFile != null) {
         final played = await _playAudioFile(cachedFile, session);
@@ -157,14 +169,18 @@ class TtsService {
     }
 
     if (session != _playbackSession || _disposed) return;
-    await _speakNative(text, session);
+    await _speakNative(text, session, speedOverride: effectiveSpeed);
   }
 
-  Future<void> _speakNative(String text, int session) async {
+  Future<void> _speakNative(
+    String text,
+    int session, {
+    SpeechSpeed? speedOverride,
+  }) async {
     await _initNative();
     if (session != _playbackSession || _disposed) return;
     await _ensureIosPlaybackCategory();
-    await _applyRate();
+    await _applyRate(speedOverride);
     if (session != _playbackSession || _disposed) return;
     try {
       await _tts.speak(text);
