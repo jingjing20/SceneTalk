@@ -19,6 +19,11 @@ enum LessonMaterialStatus {
   failed
 }
 
+enum KnowledgeKind {
+  expression
+  listening_intent
+}
+
 enum KnowledgeUsageSlot {
   phrase
   sentence
@@ -47,18 +52,8 @@ enum LessonProgressStatus {
 enum LessonSection {
   overview
   expressions
+  listening
   dialogue
-}
-
-enum PracticeSetStatus {
-  pending
-  succeeded
-  failed
-}
-
-enum PracticeItemType {
-  speaking_recall
-  listening_response
 }
 
 enum EvidenceSourceType {
@@ -121,7 +116,6 @@ model User {
   lessonMaterials LessonMaterial[]
   knowledgeItems  KnowledgeItem[]
   lessonProgress  LessonProgress[]
-  practiceSets         PracticeSet[]
   conversationSessions ConversationSession[]
   evidenceRecords      EvidenceRecord[]
   errorRecords         ErrorRecord[]
@@ -211,7 +205,6 @@ model Lesson {
   materials              LessonMaterial[]
   knowledgeLinks         LessonKnowledgeItem[]
   progress               LessonProgress[]
-  practiceSets           PracticeSet[]
   conversationSessions   ConversationSession[]
   evidenceRecords        EvidenceRecord[]
   errorRecords           ErrorRecord[]
@@ -256,6 +249,7 @@ model LessonMaterial {
 model KnowledgeItem {
   id             String                @id @default(uuid()) @db.Uuid
   userId         String                @map("user_id") @db.Uuid
+  kind           KnowledgeKind         @default(expression)
   expression     String
   normalizedText String                @map("normalized_text")
   usageSlot      KnowledgeUsageSlot    @map("usage_slot")
@@ -263,6 +257,7 @@ model KnowledgeItem {
   usageNote      String                @map("usage_note")
   exampleEn      String                @map("example_en")
   exampleZh      String                @map("example_zh")
+  listeningJson  Json?                 @map("listening_json")
   masteryState   KnowledgeMasteryState @default(unseen) @map("mastery_state")
   lastReviewedAt DateTime?             @map("last_reviewed_at") @db.Timestamptz(6)
   nextReviewAt   DateTime?             @map("next_review_at") @db.Timestamptz(6)
@@ -270,12 +265,12 @@ model KnowledgeItem {
   updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
   user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   lessonLinks    LessonKnowledgeItem[]
-  practiceItems  PracticeItem[]
   evidenceRecords EvidenceRecord[]
   errorRecords   ErrorRecord[]
 
-  @@unique([userId, normalizedText, usageSlot])
+  @@unique([userId, kind, normalizedText, usageSlot])
   @@index([userId, masteryState])
+  @@index([userId, kind, masteryState])
   @@index([userId, nextReviewAt])
   @@map("knowledge_items")
 }
@@ -314,52 +309,12 @@ model LessonProgress {
   @@map("lesson_progress")
 }
 
-model PracticeSet {
-  id             String            @id @default(uuid()) @db.Uuid
-  lessonId       String            @map("lesson_id") @db.Uuid
-  userId         String            @map("user_id") @db.Uuid
-  version        Int
-  idempotencyKey String            @map("idempotency_key")
-  status         PracticeSetStatus @default(pending)
-  failureCode    String?           @map("failure_code")
-  failureMessage String?           @map("failure_message")
-  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
-  lesson         Lesson            @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items          PracticeItem[]
-
-  @@unique([userId, lessonId, idempotencyKey])
-  @@index([lessonId, version])
-  @@map("practice_sets")
-}
-
-model PracticeItem {
-  id                String           @id @default(uuid()) @db.Uuid
-  practiceSetId     String           @map("practice_set_id") @db.Uuid
-  knowledgeItemId   String?          @map("knowledge_item_id") @db.Uuid
-  itemType          PracticeItemType @map("item_type")
-  sortOrder         Int              @map("sort_order")
-  promptZh          String           @map("prompt_zh")
-  partnerLineEn     String?          @map("partner_line_en")
-  hintKeywordsJson  Json             @default("[]") @map("hint_keywords_json")
-  hintPattern       String           @map("hint_pattern")
-  referenceAnswerEn String           @map("reference_answer_en")
-  practiceSet       PracticeSet      @relation(fields: [practiceSetId], references: [id], onDelete: Cascade)
-  knowledgeItem     KnowledgeItem?   @relation(fields: [knowledgeItemId], references: [id], onDelete: SetNull)
-  evidenceRecords   EvidenceRecord[]
-
-  @@index([practiceSetId, sortOrder])
-  @@map("practice_items")
-}
-
 model EvidenceRecord {
   id                    String               @id @default(uuid()) @db.Uuid
   userId                String               @map("user_id") @db.Uuid
   lessonId              String?              @map("lesson_id") @db.Uuid
   communicationTaskId   String?              @map("communication_task_id") @db.Uuid
   knowledgeItemId       String?              @map("knowledge_item_id") @db.Uuid
-  practiceItemId        String?              @map("practice_item_id") @db.Uuid
   conversationSessionId String?              @map("conversation_session_id") @db.Uuid
   idempotencyKey        String               @map("idempotency_key")
   sourceType            EvidenceSourceType   @map("source_type")
@@ -372,11 +327,9 @@ model EvidenceRecord {
   lesson                Lesson?              @relation(fields: [lessonId], references: [id], onDelete: SetNull)
   communicationTask     CommunicationTask?   @relation(fields: [communicationTaskId], references: [id], onDelete: SetNull)
   knowledgeItem         KnowledgeItem?       @relation(fields: [knowledgeItemId], references: [id], onDelete: SetNull)
-  practiceItem          PracticeItem?        @relation(fields: [practiceItemId], references: [id], onDelete: SetNull)
   conversationSession   ConversationSession? @relation(fields: [conversationSessionId], references: [id], onDelete: SetNull)
   errorRecords          ErrorRecord[]
 
-  @@unique([userId, practiceItemId, idempotencyKey])
   @@unique([userId, conversationSessionId, idempotencyKey])
   @@unique([userId, knowledgeItemId, sourceType, idempotencyKey])
   @@index([userId, knowledgeItemId, createdAt])
