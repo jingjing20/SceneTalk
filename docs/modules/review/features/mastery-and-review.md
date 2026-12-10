@@ -29,10 +29,11 @@ slice: I5
    - 顶部展示个人知识掌握度分布（待巩固/薄弱、辅助通过、独立掌握、长期巩固）；
    - 主列表按确定性优先级展示今日待复习表达，每张卡片标注来源课程、当前掌握状态、优先原因（`近期出错` / `待无提示验证` / `到期复验`）及最近一次错因摘要；支持单条点击立即复习或点击顶部「开始本轮复习」顺序复验；
    - 底部折叠区提供「已独立掌握（可提前复验）」，允许用户主动复验冲刺 `retained`。
-4. **变化语境复习作答与状态跃迁**：
-   - 进入单条复习时调用 `POST /api/v1/review/items/:knowledgeItemId/prompt`（2–4s）生成一道变化微情境短题（支持 `主动回忆` 与带原生 TTS 播放的 `听辨回应`）；
-   - 界面明确提示“尽量不看提示作答，验证是否真正独立掌握”，同时保留三档渐进辅助（`关键词提示 hint`、`看参考表达 full_reference`）；
-   - 提交作答调用 `POST /api/v1/review/items/:knowledgeItemId/attempts`，返回语义纠错反馈与醒目的**掌握状态变化条**（例如 `辅助通过 -> 独立掌握`，或若查看了参考表达则提示 `使用了参考表达，最高保持为辅助通过`），随后进入下一条待复习表达。
+4. **按类型分支的复习作答与状态跃迁**：
+   - 复习队列将到期的 `expression`（主动表达）与 `listening_intent`（对方意图，卡片标注“听懂对方”）统一按优先级混排；
+   - **主动表达（`kind = expression`）**：调用 `POST /api/v1/review/items/:knowledgeItemId/prompt` 生成变化微情境短题（`speaking_recall` / `listening_response`），沿用语音/文字作答、三档渐进辅助与语义纠错；
+   - **对方意图（`kind = listening_intent`）**：`POST /prompt` 不调模型、不扣配额，按“排除最近一次变体、取最久未用、无历史取 `v2`”返回 `itemType = "listening_comprehension"` 与 4 个中文选项；客户端常速盲听四选一，`POST /attempts`（`answerType = "listening_choice"`）确定性判定对错并沿用同一掌握度派生规则（详见 [听懂对方](../../learning/features/listening-comprehension.md)）。
+   - 类型错配（对 `expression` 提交 `listening_choice` 或对 `listening_intent` 调用语音转写/表达评测）统一返回 `409 KNOWLEDGE_KIND_MISMATCH` 且不扣配额。
 5. **重启与异常恢复**：
    - 复习结果即时落库并更新掌握状态；杀掉 APP 重进后首页待复习计数、队列排序及状态标签与服务端完全一致；出题或评测超时不损坏原状态，允许直接重试。
 
@@ -105,8 +106,8 @@ stateDiagram-v2
 | --- | --- | --- |
 | `GET /api/v1/review/summary` | 获取首页复习聚合卡片数据 | 响应 `200`：`{ dueCount, recentErrorCount, assistedCount, independentCount, retainedCount, totalKnowledgeCount, topDueItems: [{ knowledgeItemId, expression, meaningZh, masteryState, priorityReason }] }` |
 | `GET /api/v1/review/queue` | 获取按优先级排序的待复习列表与已掌握可复验列表 | 响应 `200`：`{ stats: { dueCount, assistedCount, independentCount, retainedCount }, dueItems: ReviewQueueItemDto[], masteredItems: ReviewQueueItemDto[] }` |
-| `POST /api/v1/review/items/:knowledgeItemId/prompt` | 获取或生成单条知识点的变化语境复习题（未作答前复用 24h Redis 缓存，提交复验后自动失效） | 请求：`{}`；响应 `200`：`{ knowledgeItemId, expression, meaningZh, masteryState, itemType, promptZh, partnerLineEn, hintKeywords, hintPattern, referenceAnswerEn }` |
-| `POST /api/v1/review/items/:knowledgeItemId/attempts` | 提交复习作答、语义评测、写入 `Evidence` 并派生更新掌握度 | 请求：`{ itemType, promptZh, partnerLineEn?, referenceAnswerEn, userAnswer, assistanceLevel, idempotencyKey }`；响应 `201`：`{ evidenceId, outcome, assistanceLevel, userAnswer, overallFeedback, naturalRewrite, corrections, previousMasteryState, newMasteryState, nextReviewAt, createdAt }` |
+| `POST /api/v1/review/items/:knowledgeItemId/prompt` | 按 `kind` 分支返回复习题：`expression` 走模型出题并复用 24h Redis 缓存；`listening_intent` 确定性轮换变体，不调模型、不扣配额 | 请求：`{}`；`expression` 响应不变；`listening_intent` 返回 `{ itemType: "listening_comprehension", knowledgeItemId, masteryState, variantId, variantText, options }` |
+| `POST /api/v1/review/items/:knowledgeItemId/attempts` | 按 `kind` 分支提交复习作答、写入 `Evidence` 并派生更新掌握度 | `expression` 请求与响应不变；`listening_intent` 请求 `{ answerType: "listening_choice", variantId, selectedOptionId, usedAssistance, idempotencyKey }`，响应沿用既有结构并附加 `correctOptionId` 等揭示字段；类型错配返回 `409 KNOWLEDGE_KIND_MISMATCH` |
 | `GET /api/v1/scenarios/:id`（增量扩展） | 课程列表项追加 `taskMastery` 只读字段 | 在现有 `lessons[]` 中增量返回 `taskMastery: "not_practiced" \| "needs_retry" \| "assisted" \| "independent"`，对已有调用方完全向后兼容 |
 
 ### 数据模型与迁移（PostgreSQL，`snake_case`）

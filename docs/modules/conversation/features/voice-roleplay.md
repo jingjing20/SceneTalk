@@ -31,7 +31,7 @@ slice: I4
      - 若尚无会话，自动携带新 UUID `idempotencyKey` 开场并朗读首句开场白。
 2. **轮次式语音交互与转写确认**：
    - 顶部栏展示模式标签（陪练 / 小节通关考 / 场景综合大考）、课程或场景标题、语速切换（`1.0x / 0.75x`）与「结束反馈 / 交卷评分」按钮（`turnCount >= 1` 时可用）；上方为可折叠的目标任务卡（单课目标或全场景分小节目标清单）。
-   - AI 消息气泡默认仅显示英文台词，附带「重听」和「查看译文」开关；收到 AI 新回复后自动朗读。
+   - AI 消息气泡的英文原文展示策略：`practice` 模式默认显示英文台词（附带「重听」和「查看译文」开关）；`lesson_exam` / `scenario_exam` 考试模式默认隐藏伙伴英文原文（仅展示语音播放控件与「查看原文」按钮），点击后可展开当前轮原文，**展开原文不计入提示次数（`hintCount`）**；收到 AI 新回复后均自动朗读。
    - 用户发言区默认采用语音模式（`m4a` AAC，上限 60 秒）；转写完成后只读展示待发送文本，提供「重录」与「发送」；同时保留右侧「文字输入」切换按钮作为静音环境兜底（标记 `inputMode = text`）。
 3. **模式差异化的辅助控制**：
    - `practice` 模式：底部常驻「关键词提示」与「看参考表达」，不限次数；
@@ -73,7 +73,8 @@ slice: I4
 - **辅助等级单调与 Evidence 不可变不变量**：
   - `session.highestAssistanceLevel` 按 `none < hint < full_reference` 单调递增，每次有效用户轮次提交时更新为 `max(session.highestAssistanceLevel, turn.assistanceLevel)`；
   - 结束会话时必须追加写入 1 条会话级不可变 `evidence_records`（`source_type = 'conversation'`，`lesson_id`，`communication_task_id`，`conversation_session_id`，`knowledge_item_id = null`，`assistance_level = session.highestAssistanceLevel`，`outcome`，`feedback_json`），并将有效纠错逐条写入 `error_records`；
-  - 同时，对于模型识别出用户准确主动使用的有效知识点（`demonstratedKnowledgeItemIds`，剔除同时出现在 `corrections` 中的 ID），逐条追加写入知识点级 `evidence_records`（`source_type = 'conversation'`，`knowledge_item_id = id`，`communication_task_id = null`，`assistance_level = session.highestAssistanceLevel`，`outcome = 'pass'`）并触发 `MasteryDerivationService` 重算；遵循铁律：若本次使用了 `hint` 或 `full_reference`，知识点最高仅升至 `assisted`，绝不误判为 `independent`；
+  - **资产类型隔离（I9）**：陪练目标表达列表与评测中的 `demonstratedKnowledgeItemIds` 严格限定为 `kind = expression`，绝不为 `kind = listening_intent` 写入陪练证据或纠错；同时将本课对方意图变体注入开场与回复上下文（场景大考汇总全部活跃小节且单意图截断至 2 条变体），约束 AI 伙伴不得照搬教材示范对话或变体原句，并在每场对话中至少提出一次场景内合理但教材未覆盖的提问或情况（`practice` 模式从用户第 2 轮起，考试模式不限，详见 [听懂对方](../../learning/features/listening-comprehension.md)）。
+  - 同时，对于模型识别出用户准确主动使用的有效知识点（仅限 `kind = expression` 的 `demonstratedKnowledgeItemIds`，剔除同时出现在 `corrections` 中的 ID），逐条追加写入知识点级 `evidence_records`（`source_type = 'conversation'`，`knowledge_item_id = id`，`communication_task_id = null`，`assistance_level = session.highestAssistanceLevel`，`outcome = 'pass'`）并触发 `MasteryDerivationService` 重算；遵循铁律：若本次使用了 `hint` 或 `full_reference`，知识点最高仅升至 `assisted`，绝不误判为 `independent`；
   - 删除/放弃会话不得删除历史 `evidence_records`（外键 `onDelete: SetNull`）。
 
 ## 4. 状态流转与异常处理
@@ -153,7 +154,7 @@ stateDiagram-v2
 
 ### 能力 B：开场生成与多轮角色回复（Roleplay Turn Generation）
 
-- **上下文输入**：`user_profiles.self_assessed_level`、`scenarios.title`、`lessons`（`title`, `summary`, `preview_expressions_json`）、`communication_tasks`（`goal_description`, `success_criteria`）、本课最新 `lesson_materials` 核心表达（如有，最多取前 8 条）、最近对话历史（全量，最多 16 条消息，超长单条截断至 500 字符），并将用户发言包裹于 `<user_utterance>...</user_utterance>` 防注入。
+- **上下文输入**：`user_profiles.self_assessed_level`、`scenarios.title`、`lessons`（`title`, `summary`, `preview_expressions_json`）、`communication_tasks`（`goal_description`, `success_criteria`）、本课最新 `lesson_materials` 主动表达（仅 `kind = expression`，最多取前 8 条，场景大考前 16 条）、本课/本场景对方意图及变体（`listeningIntents`，场景大考单意图截断至 2 条变体；提示词要求不得逐字复读教材对话或变体原句，且每场至少提出一个教材外合理提问）、最近对话历史（全量，最多 16 条消息，超长单条截断至 500 字符），并将用户发言包裹于 `<user_utterance>...</user_utterance>` 防注入。
 - **开场输出 Schema（Zod 强校验）**：
 ```json
 {

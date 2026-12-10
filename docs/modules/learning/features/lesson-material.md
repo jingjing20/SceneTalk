@@ -10,7 +10,7 @@ slice: I2
 
 - **目标**：
   - 用户从场景路径进入任意课程时，按需异步生成贴合当前水平与沟通目标的实战教材；
-  - 落地实用教学密度：单课提供 **10–14 条按 2–5 个微情境分组的核心表达**（明确区分“主动表达 Speaking”与“对方常问 Listening”，分别不少于 5 条与 3 条）以及 **1 段 10–14 轮真实情景示范对话**（覆盖开场、展开、追问/小插曲与自然收尾）；历史已生成的 `6–8` 条旧教材在展示端保持兼容；
+  - 落地实用教学密度：单课教材统一提供 **7–10 条按 2–5 个微情境分组的主动表达（全部 `role = speaking`）**、**3–5 个对方意图（`listeningIntents`，每意图含 3–4 条真实说法变体、干扰项与应对建议，详见 [听懂对方](listening-comprehension.md)）**以及 **1 段 10–14 轮真实情景示范对话**（覆盖开场、展开、追问/小插曲与自然收尾）；3 个内置预设场景包同步采用同一完整结构；
   - 移动端集成系统原生 TTS（`flutter_tts`），支持逐条表达、例句与示范对话的朗读及常速/慢速（`1.0x / 0.75x`）切换，服务端预留 `TtsClient` 接口以便后续按需接入云端语音；
   - 将本课核心表达按跨场景去重规则落库至个人 `knowledge_items`，并持久化课程学习进度（已勾选表达、停留区块、完成状态），支持重启 APP 后断点续学。
 - **非目标**：
@@ -30,7 +30,8 @@ slice: I2
 3. **生成失败（`failed`）**：展示可读失败原因与“重新生成教材”按钮，点击后携带新 `idempotencyKey` 重试。
 4. **教材学习与 TTS 播放（`succeeded`）**：
    - **顶部目标与工具栏**：展示课程标题、沟通目标摘要、本课学习进度条（已理解表达数 / 总数），以及全局语速切换开关（`常速 1.0x` / `慢速 0.75x`）。
-   - **核心表达区**：按微情境分组展示 10–14 条表达卡片，每张卡片标注 `我说`（`speaking`）或 `对方问`（`listening`）徽章、英文原句、中文释义、使用提示与 1 句真实场景例句；支持点击播放表达或例句音频，并勾选“已理解”打卡（实时同步 `PATCH /progress`）。
+   - **核心表达区**：按微情境分组展示 7–10 条 `speaking` 主动表达卡片，含英文原句、中文释义、使用提示与 1 句真实场景例句；支持点击播放表达或例句音频、跟读热身，并勾选“已理解”打卡（实时同步 `PATCH /progress`）。
+   - **听懂对方区**：位于核心表达与情景对话之间，常速盲听四选一作答，提交后揭示原文、全部说法变体与应对建议（详见 [听懂对方](listening-comprehension.md)）。
    - **情景对话区**：展示微场景设定与 10–14 轮对话气泡（区分学习者与对方角色），支持一键隐藏/显示中文翻译、点击单句朗读以及“连续播放整段对话”。
    - **课程操作**：底部不设手动“完成本课学习”按钮，精简为「语音陪练」（练习模式）与「小节通关考」（正式通关验收，通过即完成本课；已通关课程同步提供「继续下一课」快捷入口）；右上角菜单提供“重新生成教材”入口。
 5. **重启恢复**：退出或重启 APP 后，路径页保留各课进度标签，重新打开课程直接恢复已勾选表达与上次停留区块（核心表达 / 情景对话）。
@@ -43,8 +44,8 @@ slice: I2
   - 若请求未开启 `forceRegenerate` 且该课程已存在 `status = succeeded` 的最新教材，直接返回 `200` 与既有教材，避免重复生成；
   - 若同一 `lesson_id` 已存在 `status = pending` 的生成任务，拒绝并发请求并返回 `409 GENERATION_IN_PROGRESS`。
 - **KnowledgeItem 跨场景唯一不变量**：
-  - 规范化规则：`normalizedText = english.trim().toLowerCase().replace(/\s+/g, ' ')`，与 `usageSlot` 共同构成用户维度唯一键 `(user_id, normalized_text, usage_slot)`；
-  - 教材生成成功写入事务 B 时，对每条核心表达执行 `upsert` 到 `knowledge_items`，并通过 `lesson_knowledge_items` 绑定当前课程与教材版本，绝不按场景重复建项。
+  - 规范化规则：`normalizedText = english.trim().toLowerCase().replace(/\s+/g, ' ')`，与 `kind`、`usageSlot` 共同构成用户维度唯一键 `(user_id, kind, normalized_text, usage_slot)`；
+  - 教材生成成功写入事务 B 时，对每条主动表达以 `kind = expression`、对每个对方意图以 `kind = listening_intent`（标准说法为 `expression`，`usage_slot = sentence`）执行 `upsert` 到 `knowledge_items`，并通过 `lesson_knowledge_items` 绑定当前课程与教材版本（对方意图以 `role = listening` 关联），绝不按场景重复建项。
 - **课程完成由考试驱动不变量**：
   - 用户勾选表达、切换区块仅通过 `PATCH /progress` 保存教材阅读进度（`lastSection`、`checkedItemIds`）并将 `not_started` 推进至 `in_progress`；`PATCH /progress` 拒绝客户端手动提交 `status = completed`（返回 `400 VALIDATION_ERROR`）；
   - 课程状态是否为 `completed`（UI 展示为「已通关」）严格由该课是否存在 `passed = true` 的 `lesson_exam` 确定性派生；教材浏览或勾选仅将 `unseen` 的 `knowledge_items.mastery_state` 推进至 `exposed`，绝不覆写更高掌握状态。
@@ -85,17 +86,17 @@ stateDiagram-v2
 
 | 方法与路径 | 说明 | 核心请求 / 响应 |
 | --- | --- | --- |
-| `GET /api/v1/lessons/:lessonId/material` | 查询课程信息、最新教材状态/内容、学习进度与下一课入口 | 响应 `200`：`{ lesson: { id, scenarioId, title, summary, communicationTask }, material: { id, version, status, content, failureCode, failureMessage } \| null, progress: { status, lastSection, checkedItemIds, completedAt }, nextLessonId }` |
+| `GET /api/v1/lessons/:lessonId/material` | 查询课程信息、最新教材状态/内容、学习进度与下一课入口 | 响应 `200`：`{ lesson: { id, scenarioId, title, summary, communicationTask }, material: { id, version, status, content, failureCode, failureMessage } \| null, progress: { status, lastSection, checkedItemIds, completedAt }, nextLessonId }`；新教材 `content` 包含 `listeningIntents[]`（不含 `correctOptionId`） |
 | `POST /api/v1/lessons/:lessonId/material/generate` | 按需触发教材生成或主动重新生成 | 请求：`{ idempotencyKey, forceRegenerate? }`；若已有 `succeeded` 且 `forceRegenerate != true` 返回 `200` 既有状态；否则返回 `202`：`{ materialId, version, status: "pending" }` |
-| `PATCH /api/v1/lessons/:lessonId/progress` | 更新课程教材阅读进度（停留区块、已勾选表达；不允许手动标记 `completed`） | 请求：`{ status?: "not_started" \| "in_progress", lastSection?: "overview" \| "expressions" \| "dialogue", checkedItemIds?: string[] }`；响应 `200` 更新后的 `progress`（若已通过小节考则 `status` 保持 `"completed"`） |
+| `PATCH /api/v1/lessons/:lessonId/progress` | 更新课程教材阅读进度（停留区块、已勾选表达；不允许手动标记 `completed`） | 请求：`{ status?: "not_started" \| "in_progress", lastSection?: "overview" \| "expressions" \| "listening" \| "dialogue", checkedItemIds?: string[] }`；响应 `200` 更新后的 `progress`（若已通过小节考则 `status` 保持 `"completed"`） |
 | `GET /api/v1/scenarios/:scenarioId`（向后兼容增量字段） | 既有场景详情接口为每条 `lesson` 增加只读进度摘要 | 每节 `lesson` 新增 `progressStatus`（默认 `"not_started"`）与 `hasMaterial`（`boolean`） |
 
 ### 数据模型与迁移（PostgreSQL，`snake_case`）
 
 - `lesson_materials`：`id`, `lesson_id`, `user_id`, `version`, `idempotency_key`, `status` (`pending | succeeded | failed`), `content_json`, `failure_code`, `failure_message`, `created_at`, `updated_at`；唯一索引 `(user_id, lesson_id, idempotency_key)`；普通索引 `(lesson_id, version)`。
-- `knowledge_items`：`id`, `user_id`, `expression`, `normalized_text`, `usage_slot` (`phrase | sentence | pattern`), `meaning_zh`, `usage_note`, `example_en`, `example_zh`, `mastery_state` (`unseen | exposed | assisted | independent | retained`, 默认 `unseen`), `created_at`, `updated_at`；唯一索引 `(user_id, normalized_text, usage_slot)`。
+- `knowledge_items`：`id`, `user_id`, `kind` (`expression | listening_intent`, 默认 `expression`), `expression`, `normalized_text`, `usage_slot` (`phrase | sentence | pattern`), `meaning_zh`, `usage_note`, `example_en`, `example_zh`, `listening_json` (nullable `jsonb`), `mastery_state` (`unseen | exposed | assisted | independent | retained`, 默认 `unseen`), `created_at`, `updated_at`；唯一索引 `(user_id, kind, normalized_text, usage_slot)`；索引 `(user_id, kind, mastery_state)`。
 - `lesson_knowledge_items`：`id`, `lesson_id`, `material_id`, `knowledge_item_id`, `group_title`, `role` (`speaking | listening`), `sort_order`；唯一索引 `(material_id, knowledge_item_id)`；索引 `(lesson_id, sort_order)`。
-- `lesson_progress`：`id`, `user_id`, `lesson_id`, `status` (`not_started | in_progress | completed`, 默认 `not_started`), `last_section` (`overview | expressions | dialogue`, 默认 `expressions`), `checked_item_ids_json` (默认 `[]`), `completed_at` (nullable), `created_at`, `updated_at`；唯一索引 `(user_id, lesson_id)`。
+- `lesson_progress`：`id`, `user_id`, `lesson_id`, `status` (`not_started | in_progress | completed`, 默认 `not_started`), `last_section` (`overview | expressions | listening | dialogue`, 默认 `expressions`), `checked_item_ids_json` (默认 `[]`), `completed_at` (nullable), `created_at`, `updated_at`；唯一索引 `(user_id, lesson_id)`。
 
 （新增表均为 I2 首次引入，对 I1 已有数据完全向后兼容，无需数据回填。）
 
@@ -114,6 +115,8 @@ stateDiagram-v2
 
 ### 结构化输出 Schema（服务端 Zod 强校验）
 
+单课教材与预置场景内容包统一遵循以下 Schema：
+
 ```json
 {
   "lessonOverview": "string (10-260 chars, 中文课程导学说明)",
@@ -123,7 +126,7 @@ stateDiagram-v2
       "sortOrder": "integer >= 1",
       "expressions": [
         {
-          "role": "speaking | listening",
+          "role": "speaking",
           "usageSlot": "phrase | sentence | pattern",
           "english": "string (2-140 chars, 含英文)",
           "meaningZh": "string (2-80 chars)",
@@ -131,6 +134,19 @@ stateDiagram-v2
           "exampleEn": "string (4-220 chars, 含英文)",
           "exampleZh": "string (2-140 chars)"
         }
+      ]
+    }
+  ],
+  "listeningIntents": [
+    {
+      "meaningZh": "string (2-40 chars, 对方想表达的中文含义)",
+      "usageNote": "string (4-160 chars, 听到后如何应对的中文提示)",
+      "variants": [
+        { "text": "string (2-160 chars, 含英文)", "style": "standard | casual | paraphrase" }
+      ],
+      "distractorsZh": ["string (2-40 chars, 3 条同场景合理干扰项)"],
+      "suggestedResponses": [
+        { "en": "string (2-160 chars, 含英文)", "zh": "string (2-120 chars)" }
       ]
     }
   ],
@@ -151,9 +167,9 @@ stateDiagram-v2
 ### 确定性校验红线与失败策略
 
 - `groups.length` 必须在 `[2, 5]` 区间内，且每组至少包含 1 条表达；
-- 所有分组中的 `expressions` 总数必须在 `[10, 14]` 区间内；
-- 核心表达中必须至少包含 **5 条 `speaking`** 且至少包含 **3 条 `listening`**；
-- 每条表达的 `english`、`exampleEn` 以及每轮对话的 `english` 必须包含拉丁字母 `[A-Za-z]`；
+- 所有分组中的 `expressions` 全部为 `role = speaking`，总数必须在 `[7, 10]` 区间内；
+- `listeningIntents` 数量在 `[3, 5]` 区间内；每个意图的变体数在 `[3, 4]` 区间（恰好 1 条 `standard`、至少 1 条 `casual`、至少 1 条 `paraphrase`，同一意图内变体规范化互不相同，至少 1 条 `paraphrase` 与 `standard` 的实词重合率低于 50%）；`distractorsZh` 恰好 3 条互不相同且不等于 `meaningZh`；`suggestedResponses` 数量在 `[1, 2]` 区间；详见 [听懂对方](listening-comprehension.md) 第 6.1 节；
+- 所有英文字段必须包含拉丁字母 `[A-Za-z]`；
 - 同一次生成内的 `normalizedText + usageSlot` 不得重复；
 - `dialogue.turns.length` 必须在 `[10, 14]` 区间内，且同时包含 `isLearner = true` 与 `isLearner = false` 的轮次；
 - 首次校验不通过时携带错误摘要自动纠错重试 1 次；仍不通过则落 `failed (AI_INVALID_OUTPUT)`，绝不写入脏教材或知识点。

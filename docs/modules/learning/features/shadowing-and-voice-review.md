@@ -32,18 +32,20 @@ slice: I6
    - 提供「听原句」与「再读一遍」按钮，不打断原有教材浏览与对话连播。
 4. **失败与恢复**：STT 空转写、超时或网络失败时在面板内展示明确错误与「重试识别 / 重录」按钮（保留临时录音文件直到用户重录或关闭面板），不产生任何脏数据。
 
-### 流程 B：每日复习语音作答（`ReviewQueueScreen`）
+### 流程 B：每日复习语音作答（`ReviewQueueScreen`，按资产类型分支）
 
-1. **默认语音作答态**：生成变化语境复习题后，作答区默认显示语音录制按钮（「点击开始说话」，上限 60 秒）与右侧「文字输入」切换图标；上方三档渐进辅助（「关键词提示」「看参考表达」）交互与规则保持完全不变。
-2. **转写确认态**：停止录音后调用 `POST /api/v1/review/items/:knowledgeItemId/transcribe`；成功后以只读卡片展示转写英文文本，提供「重录」与「确认提交」按钮；点击「确认提交」调用既有 `POST /api/v1/review/items/:knowledgeItemId/attempts` 完成语义纠错与掌握度派生。
-3. **文字输入兜底**：静音或不方便说话时点击键盘图标切回既有 `TextField` +「提交复验」，行为与 I5 完全一致。
-4. **失败与恢复**：转写失败时保留当前临时录音，面板内显示错误并提供「重试识别」或切换文字输入；提交评测失败时保留当前转写文本并复用 `idempotencyKey` 重试，不重复写入证据。
+1. **按类型分支**：每日复习中的 `kind = expression` 条目走以下语音/文字表达复验流程；`kind = listening_intent`（对方意图）不走语音转写与语义评测流程，不显示录音按钮与文字输入框，转而走盲听四选一听力复验（详见 [听懂对方](listening-comprehension.md) 第 2.2 节）。
+2. **默认语音作答态（仅 `expression`）**：生成变化语境复习题后，作答区默认显示语音录制按钮（「点击开始说话」，上限 60 秒）与右侧「文字输入」切换图标；上方三档渐进辅助（「关键词提示」「看参考表达」）交互与规则保持完全不变。
+3. **转写确认态**：停止录音后调用 `POST /api/v1/review/items/:knowledgeItemId/transcribe`；成功后以只读卡片展示转写英文文本，提供「重录」与「确认提交」按钮；点击「确认提交」调用既有 `POST /api/v1/review/items/:knowledgeItemId/attempts` 完成语义纠错与掌握度派生。
+4. **文字输入兜底**：静音或不方便说话时点击键盘图标切回既有 `TextField` +「提交复验」，行为与 I5 完全一致。
+5. **失败与恢复**：转写失败时保留当前临时录音，面板内显示错误并提供「重试识别」或切换文字输入；提交评测失败时保留当前转写文本并复用 `idempotencyKey` 重试，不重复写入证据。
 
 ## 3. 业务规则与不变量
 
 - **用户数据与资源归属隔离**：
   - `POST /api/v1/lessons/:lessonId/shadowing/check` 校验 `lessonId` 为合法 UUID 且属于当前用户未归档课程及未归档场景；否则返回 `404 NOT_FOUND`。
-  - `POST /api/v1/review/items/:knowledgeItemId/transcribe` 校验 `knowledgeItemId` 为合法 UUID 且属于当前用户；否则返回 `404 NOT_FOUND`。
+  - `POST /api/v1/review/items/:knowledgeItemId/transcribe` 校验 `knowledgeItemId` 为合法 UUID 且属于当前用户；否则返回 `404 NOT_FOUND`。若目标条目为 `kind = listening_intent`，直接返回 `409 KNOWLEDGE_KIND_MISMATCH` 且不调用 STT、不扣配额。
+- **类型隔离**：跟读热身仅作用于 `kind = expression` 的主动表达与学习者示范台词，不作用于对方意图（`listening_intent`）。
 - **音频隐私与配额护栏**：
   - 统一由 `SpeechTranscriptionService` 校验音频非空、大小不超过 **5 MB**、格式属于 `m4a / mp4 / wav / mp3 / webm / aac`；
   - 音频仅存于内存缓冲区转发至 `SttClient`，请求结束立即释放，严禁写入磁盘、数据库或常规日志；
