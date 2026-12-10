@@ -39,6 +39,7 @@
 | I6 | 教材跟读热身与每日复习语音化 | [shadowing-and-voice-review.md](modules/learning/features/shadowing-and-voice-review.md) | `approved` |
 | I7 | 自然人声 TTS（双层缓存与原生降级）与低延迟 STT 升级 | [natural-tts-and-fast-stt.md](modules/learning/features/natural-tts-and-fast-stt.md) | `approved` |
 | I8 | 个人知识库（表达库与证据详情）与错题本 | [knowledge-and-errors.md](modules/knowledge/features/knowledge-and-errors.md) | `approved` |
+| I9 | 听懂对方：对方意图、多说法变体与听力理解练习 | [listening-comprehension.md](modules/learning/features/listening-comprehension.md) | `approved` |
 
 重要且跨模块的架构决策记录在 `docs/decisions/`（ADR）。`decisions/` 当前仅为路径约定，随跨模块重大决策按需建立。
 
