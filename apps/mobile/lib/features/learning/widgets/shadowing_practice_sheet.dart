@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../../core/audio/voice_recorder_service.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../conversation/voice_recorder_service.dart';
 import '../learning_models.dart';
 import '../learning_repository.dart';
 import '../tts_service.dart';
