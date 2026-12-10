@@ -67,10 +67,10 @@ slice: I5
   同优先级内按 `next_review_at asc, updated_at asc` 排序。
 - **CommunicationTask 达成态确定性派生**：
   - 基于该任务 `source_type = 'conversation'` 历史证据：`pass && assistanceLevel === 'none'` -> `independent`；存在 `pass`（带提示）或 `partial` -> `assisted`；仅 `fail` -> `needs_retry`；无记录 -> `not_practiced`。
-- **历史数据自动回填、出题缓存与幂等**：
-  - 首次查询复习摘要/队列时，若检测到当前用户存在历史 `evidence_records` 但对应 `knowledge_items.last_reviewed_at` 为空，自动执行一次确定性重算回填，保证已验收的 I3/I4 数据立即可见；
+- **出题缓存与幂等**：
+  - 所有作答证据写入路径（复习、语音陪练、考试）均在同一事务内同步触发 `MasteryDerivationService` 确定性重算，读接口（`GET /review/summary`、`GET /review/queue`）保持纯只读，不挂历史回填写操作；
   - `POST /api/v1/review/items/:knowledgeItemId/prompt` 按 `(user_id, knowledge_item_id)` 在 Redis 缓存未作答的当前题目（TTL 24 小时）：用户在提交作答前退出重进或返回列表重开，直接复用缓存题目，不重复调用模型、不重复扣配额；提交一次有效复验（`POST /attempts`）后立即失效该缓存，确保下次复验生成新的变化微情境；
-  - 同一 `(user_id, knowledge_item_id, source_type, idempotency_key)` 重复提交复习作答直接返回已落库结果，不重复调模型、不重复落库。
+  - 同一 `(user_id, knowledge_item_id, source_type, idempotency_key)` 重复或并发提交复习作答，通过唯一约束冲突回查直接返回已落库结果，不重复落库、不返回 500。
 
 ## 4. 状态流转与异常处理
 

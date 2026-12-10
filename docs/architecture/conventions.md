@@ -57,7 +57,7 @@ Plan 和 Tasks 为会话内的临时执行拆解，不强制入库生成永久�
 | 范围 | 要求 |
 | --- | --- |
 | Flutter | Feature-First；页面与状态、网络及业务逻辑分离；复用稳定 UI 能力，避免提前构建大型通用组件库 |
-| NestJS | Controller 处理请求边界；Service/用例承载业务；数据访问职责明确；跨模块仅通过公开契约协作，禁止直连其他模块内部 Repository |
+| NestJS | Controller 处理请求边界；Service/用例承载业务；单体阶段共享 Prisma Schema，跨表原子更新可在单事务内按[全局技术架构](overview.md)第 4 节的写入归属约定直写，不提前引入跨模块 Repository 胶水层 |
 | TypeScript / Dart | 严格类型、统一静态分析与格式化；避免无理由 `any` 或动态类型；外部与模型输入均做运行时校验 |
 | AI 代码 | 教学任务与供应商适配分离；Prompt、结构化输出 Schema、模型配置按能力组织 |
 | 公共代码 | 仅提取真实复用且职责明确的能力；不形成无边界 `utils` 或 `shared`，不提前构建万能框架 |
