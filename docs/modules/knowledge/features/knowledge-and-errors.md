@@ -28,19 +28,16 @@ slice: I8
    - 顶部双 Tab 切换：「表达库」与「错题本」（支持通过 query 参数 `tab=items|errors` 初始化）。
    - **表达库 Tab**：
      - 搜索与场景筛选区：搜索框（防抖 300ms，按场景标题、课程标题、英文表达或中文释义模糊检索，含清空按钮）+ 「场景筛选」选择器（默认「全部场景」，点击展开底部面板选择有表达沉淀的场景，已归档场景标注「已归档」）。
-     - 横向掌握状态筛选胶囊：`全部` / `辅助通过` / `已接触` / `独立掌握` / `长期巩固` / `未接触`（展示对应总数；选中场景时展示该场景内计数；`unseen` 数量为 0 时隐藏该胶囊以减少噪音）。
-     - 表达列表卡片：展示英文表达 + 自然人声朗读按钮、中文释义、掌握状态徽标、最新来源场景/课程名、历史错题数徽标（> 0 时展示）；支持下拉刷新与滚底加载更多。点击卡片进入 `/knowledge/items/:knowledgeItemId`。
+     - 类型筛选胶囊（I9）：`全部` / `我要说的`（`expression`） / `听懂对方`（`listening_intent`）；
+     - 横向掌握状态筛选胶囊：`全部` / `辅助通过` / `已接触` / `独立掌握` / `长期巩固` / `未接触`（展示对应总数；选中场景或类型时展示对应范围内计数；`unseen` 数量为 0 时隐藏该胶囊以减少噪音）。
+     - 表达列表卡片：展示英文表达 + 自然人声朗读按钮、中文释义、资产类型徽标（对方意图展示「听懂对方」）、掌握状态徽标、最新来源场景/课程名、历史错题数徽标（> 0 时展示）；支持下拉刷新与滚底加载更多。点击卡片进入 `/knowledge/items/:knowledgeItemId`。
    - **错题本 Tab**：
      - 搜索与场景筛选区：搜索框（防抖 300ms，按场景标题、课程标题、原句、正句或中文原因模糊检索）+ 「场景筛选」选择器（默认「全部场景」，仅列出有错题记录的场景）。
      - 横向错因分类筛选胶囊：`全部` / `语法` / `选词` / `中式表达` / `遗漏信息` / `语气`（展示各分类计数；选中场景时展示该场景内计数）。
      - 错题卡片：展示错因标签、来源标签（`复习` / `陪练` / `练习` + 课程名）、发生时间、原句（红色删除线/淡红底）-> 地道正句（淡绿底 + 自然人声朗读按钮）、中文原因；若该错题关联了 `knowledgeItemId`，底部提供「查看表达」与「立即复验」操作。支持下拉刷新与滚底加载更多。
-3. **表达详情页（`KnowledgeDetailScreen`，路由 `/knowledge/items/:knowledgeItemId`）**：
-   - 顶部表达主卡：英文表达 + 朗读按钮、中文释义、掌握状态徽标、词性/槽位标签（短语/整句/句型）、最近复习与下次复习时间。
-   - 用法说明与例句卡：中文用法说明、英文例句（带朗读按钮）与中文译文。
-   - 来源课程区：列出该表达出现过的全部场景与课程（跨场景复用时并列展示；已软删除场景标注「已归档场景」）。
-   - 历史错题区（若存在）：倒序展示该表达关联的错题对照。
-   - 作答证据时间线：按时间倒序展示最近 20 条作答证据（来源、辅助等级、结果徽标、用户原回答、反馈摘要与时间）。
-   - 底部固定主按钮：「立即语音复验」-> 跳转 `/review?itemId=:knowledgeItemId`，返回后自动刷新详情与上游列表。
+3. **表达 / 对方意图详情页（`KnowledgeDetailScreen`，路由 `/knowledge/items/:knowledgeItemId`）**：
+   - `kind = expression`：顶部展示英文表达 + 朗读按钮、中文释义、掌握状态徽标、词性/槽位标签与复习时间；下方展示用法说明、例句（可朗读）、来源课程、历史错题与作答证据时间线；底部主按钮「立即语音复验」。
+   - `kind = listening_intent`（I9）：顶部展示「听懂对方」徽标、掌握状态徽标、中文意图含义与标准说法；主体展示全部说法变体（每条可朗读）与应对建议（`usageNote` + `suggestedResponses`，不展示选项与答案），以及来源课程与证据时间线；底部主按钮「立即听力复验」-> 跳转 `/review?itemId=:knowledgeItemId` 进入听力复验流程（详见 [听懂对方](../../learning/features/listening-comprehension.md)）。
 4. **单条复验直达（`ReviewQueueScreen`，路由 `/review?itemId=:knowledgeItemId`）**：
    - 当携带 `itemId` query 参数进入时，直接为该 `knowledgeItemId` 拉起单条语音复验会话（无需该表达当前在待复习队列中）；完成提交或点击返回时直接退回上一页（知识库详情/错题本），不滞留在复习队列页。
 
@@ -96,6 +93,7 @@ slice: I8
 - **Query 参数**：
   - `q?: string`（可选，trim 后最长 100 字符，不区分大小写匹配 `expression`、`meaningZh`、关联课程标题或关联场景标题）
   - `scenarioId?: string`（可选，UUID，按关联场景筛选）
+  - `kind?: 'expression' | 'listening_intent'`（可选，按资产类型筛选）
   - `masteryState?: 'unseen' | 'exposed' | 'assisted' | 'independent' | 'retained'`（可选）
   - `limit?: number`（可选，整数 `1..100`，默认 `30`）
   - `offset?: number`（可选，整数 `>= 0`，默认 `0`）
@@ -124,6 +122,7 @@ slice: I8
   "items": [
     {
       "knowledgeItemId": "uuid",
+      "kind": "expression",
       "expression": "How long will you stay?",
       "meaningZh": "您会待多久？",
       "usageSlot": "sentence",
@@ -150,12 +149,15 @@ slice: I8
 ```json
 {
   "knowledgeItemId": "uuid",
+  "kind": "expression",
   "expression": "How long will you stay?",
   "meaningZh": "您会待多久？",
   "usageSlot": "sentence",
   "usageNote": "海关或酒店前台询问停留时长",
   "exampleEn": "How long will you stay in London?",
   "exampleZh": "您会在伦敦待多久？",
+  "variants": "（仅 listening_intent 返回：[{ id, text, style }]）",
+  "suggestedResponses": "（仅 listening_intent 返回：[{ en, zh }]；绝不返回 options 与 correctOptionId）",
   "masteryState": "assisted",
   "lastReviewedAt": "2026-12-09T06:00:00.000Z",
   "nextReviewAt": "2026-12-09T06:00:00.000Z",

@@ -35,8 +35,6 @@ slice: I9
 - 不做发音打分；
 - 复习时不调用模型实时生成新变体（本切片仅在既存变体间轮换）；
 - 不新增独立伙伴 TTS 音色（沿用当前默认音色）；
-- 不改造三个预设场景（餐厅点餐、酒店入住、景点与交通）的预构建内容包，继续走旧教材兼容路径，留待后续独立改造；
-- 不回溯改造历史教材：旧教材及其 `listening` 角色表达保持原有展示与复习行为，用户重新生成教材后才获得新结构；
 - 不改变课程完成规则（仍以小节通关考驱动），听力练习不作为通关门禁；
 - 听力作答不写入错题本（`ErrorRecord` 的错因分类面向表达错误，不适用于听力）。
 
@@ -44,7 +42,7 @@ slice: I9
 
 ### 2.1 课程内"听懂对方"练习区
 
-1. 课程页在"核心表达"与"示范对话"之间新增"听懂对方"区块，仅当教材内容包含 `listeningIntents` 时展示（旧教材不展示该区块）；
+1. 课程页在"核心表达"与"示范对话"之间新增"听懂对方"区块，与新教材及 3 个预构建场景内容包统一使用新版 `listeningIntents` 结构；
 2. **盲听作答态**：逐个意图出题。客户端随机选取一个变体，以**常速**自动播放，界面不显示英文；可无限次常速重播；底部为 4 个中文意图选项；
 3. **辅助**：提供"慢速播放"与"显示原文"两个按钮。任一被使用后，本题记为借助提示作答（`hint`）；
 4. **揭示态**：提交选项后显示对错、正确意图、刚才播放的原文，以及该意图的**全部变体**（每条可单独朗读，可切换常速或慢速）与 1–2 条应对建议；
@@ -137,7 +135,6 @@ slice: I9
 | 对 `kind = expression` 的条目提交听力作答，或对对方意图调用语音转写/语义评测接口 | `409 KNOWLEDGE_KIND_MISMATCH` | 不写证据、不扣配额 |
 | 重复提交相同 `idempotencyKey` | 返回首次结果 | 不重复写证据 |
 | 变体朗读时语音合成失败、超时或配额耗尽 | 客户端沿用 I7 规则降级至系统原生朗读 | 不阻断作答 |
-| 旧教材（无 `listeningIntents`） | 不展示"听懂对方"区块，其余行为不变 | 重新生成教材后获得新结构 |
 
 ## 5. 接口与数据变更
 
@@ -145,7 +142,7 @@ slice: I9
 
 | 方法与路径 | 变更 | 请求 / 响应 |
 | --- | --- | --- |
-| `GET /lessons/:lessonId/material` | 向后兼容扩展 | `content` 新增可选 `listeningIntents[]`：`{ knowledgeItemId, meaningZh, usageNote, variants: [{ id, text, style }], options: [{ id, textZh }], suggestedResponses: [{ en, zh }] }`；**不返回 `correctOptionId`** |
+| `GET /lessons/:lessonId/material` | 字段扩展 | `content` 包含 `listeningIntents[]`：`{ knowledgeItemId, meaningZh, usageNote, variants: [{ id, text, style }], options: [{ id, textZh }], suggestedResponses: [{ en, zh }] }`；**不返回 `correctOptionId`** |
 | `PATCH /lessons/:lessonId/progress` | 枚举扩展 | `lastSection` 新增 `listening` |
 | `POST /lessons/:lessonId/listening-checks` | 新增 | 请求：`{ knowledgeItemId, variantId, selectedOptionId, usedAssistance: boolean, idempotencyKey }`；响应 `201`：`{ evidenceId, outcome, correctOptionId, assistanceLevel, previousMasteryState, newMasteryState, nextReviewAt }`；重复提交返回 `200` 与首次结果 |
 | `POST /review/items/:knowledgeItemId/prompt` | 按类型分支 | 对方意图返回 `{ itemType: "listening_comprehension", knowledgeItemId, variantId, variantText, options: [{ id, textZh }] }`；不调用模型、不扣配额；表达类型的行为与响应不变 |
@@ -184,7 +181,7 @@ slice: I9
 
 - **每日配额默认值调整**：将 `AI_DAILY_REQUEST_LIMIT`（核心 LLM/STT）与 `TTS_DAILY_REQUEST_LIMIT`（独立 TTS 配额）默认值均由现状（`200` / `500`）调整为 `2000`（同步更新 `apps/server/src/config/env.ts`、`.env.example`、`deploy/.env.example`、`compose.yaml`），以容纳多变体带来的语音合成调用增长；
 - **TTS 音色**：沿用当前默认配置，不新增伙伴独立音色；
-- **预设场景内容包**：本切片不改造三个预设场景（餐厅点餐、酒店入住、景点与交通）的预构建内容包，继续按旧教材结构向后兼容，留待后续独立改造。
+- **预设场景内容包**：三个预设场景（餐厅点餐、酒店入住、景点与交通，共 12 节预制课程）同步升级为 I9 完整结构（7–10 条主动表达 + 4 个对方意图与多变体 + 10–14 轮示范对话），移除旧教材兼容 Schema；首页点击预置卡片直接复用或瞬时实例化预置场景并进入场景详情页（无需经过新建表单与等待生成）。
 
 ### 5.4 需同步修订的上游文档（approved 后原地修订）
 
@@ -274,7 +271,7 @@ slice: I9
 - `[auto]` Given 对 `kind = expression` 的条目提交 `answerType = listening_choice`，或对对方意图调用语音转写接口，When 服务端校验，Then 返回 `409 KNOWLEDGE_KIND_MISMATCH` 且不扣配额。
 - `[auto]` Given 陪练评测结果的 `demonstratedKnowledgeItemIds` 包含对方意图 ID，When 结束会话落库，Then 不为该对方意图写入任何证据。
 - `[auto]` Given 用户 B 调用用户 A 的意图作答、复习出题或知识详情接口，When 服务端校验归属，Then 统一返回 `404 NOT_FOUND`。
-- `[auto]` Given 旧版教材（无 `listeningIntents`）与既有表达数据，When 执行迁移并查询教材、复习与知识库接口，Then 响应与迁移前一致，既有表达 `kind = expression`。
+- `[auto]` Given 3 个内置预设场景内容包共 12 节预制课程，When 执行 Schema 校验与实例化，Then 全部严格满足新版 `lessonMaterialOutputSchema` 并落库 `kind = listening_intent`。
 - `[auto]` Given 未显式配置环境变量 `AI_DAILY_REQUEST_LIMIT` 与 `TTS_DAILY_REQUEST_LIMIT`，When 解析服务端配置，Then 两者默认值均为 `2000`。
 - `[auto]` Given 本切片全部代码修改完成，When 执行 `pnpm check` 与 `pnpm build:server`，Then 全部通过。
 - `[eval]` Given 运行 `pnpm eval:lesson-material`，When 真实模型完成全部样例生成，Then 100% 满足 Schema 与红线断言，且经维护者复核变体自然、干扰项合理。
@@ -285,4 +282,4 @@ slice: I9
 
 ## 8. 待定事项
 
-无（维护者已确认全部决策：单课 7–10 条主动表达 + 3–5 个对方意图与每意图 3–4 条变体；考试模式默认隐藏伙伴原文且查看不扣提示次数；复习仅在既有变体间轮换；接受四选一单次猜中风险；暂不新增独立伙伴音色；本切片不改造三个预设场景包；`AI_DAILY_REQUEST_LIMIT` 与 `TTS_DAILY_REQUEST_LIMIT` 默认值均调至 `2000`）。
+无（维护者已确认全部决策：单课 7–10 条主动表达 + 3–5 个对方意图与每意图 3–4 条变体；考试模式默认隐藏伙伴原文且查看不扣提示次数；复习仅在既有变体间轮换；接受四选一单次猜中风险；暂不新增独立伙伴音色；3 个内置预设场景同步升级至 I9 完整结构并点击直达场景详情页，不保留旧教材兼容分支；`AI_DAILY_REQUEST_LIMIT` 与 `TTS_DAILY_REQUEST_LIMIT` 默认值均调至 `2000`）。
