@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { LessonMaterialGeneratorService } from '../ai/lesson-material-generator.service';
+import { computeContentWordOverlapRatio } from '../ai/lesson-material.schema';
 import { OpenAiCompatibleLlmClient } from '../ai/openai-compatible-llm.client';
 import { getEnv } from '../config/env';
 
@@ -94,12 +95,12 @@ async function main(): Promise<void> {
       });
 
       const allExprs = material.groups.flatMap((g) => g.expressions);
-      const speaking = allExprs.filter((e) => e.role === 'speaking').length;
-      const listening = allExprs.filter((e) => e.role === 'listening').length;
+      const speaking = allExprs.length;
+      const intentsCount = material.listeningIntents.length;
 
       passed += 1;
       lines.push(
-        `- Result: **PASS** (${allExprs.length} expressions: ${speaking} speaking / ${listening} listening; ${material.dialogue.turns.length} dialogue turns)`,
+        `- Result: **PASS** (${speaking} speaking expressions; ${intentsCount} listeningIntents; ${material.dialogue.turns.length} dialogue turns)`,
       );
       lines.push(`- Overview: ${material.lessonOverview}`);
       lines.push('');
@@ -110,6 +111,23 @@ async function main(): Promise<void> {
             `- [${expr.role}/${expr.usageSlot}] **${expr.english}** — ${expr.meaningZh} (${expr.usageNote})`,
           );
         }
+      }
+      lines.push('');
+      lines.push(`### Listening Intents (${intentsCount})`);
+      for (const intent of material.listeningIntents) {
+        const std = intent.variants.find((v) => v.style === 'standard');
+        lines.push(`- **${intent.meaningZh}** (${intent.usageNote})`);
+        for (const v of intent.variants) {
+          const overlapSuffix =
+            v.style === 'paraphrase' && std
+              ? ` [overlap=${Math.round(computeContentWordOverlapRatio(std.text, v.text) * 100)}%]`
+              : '';
+          lines.push(`  - [${v.style}]${overlapSuffix} ${v.text}`);
+        }
+        lines.push(`  - Distractors: ${intent.distractorsZh.join(' | ')}`);
+        lines.push(
+          `  - Suggested responses: ${intent.suggestedResponses.map((r) => `${r.en} (${r.zh})`).join(' / ')}`,
+        );
       }
       lines.push('');
       lines.push(`### Dialogue (${material.dialogue.setting})`);

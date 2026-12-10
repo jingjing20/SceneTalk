@@ -146,3 +146,20 @@
   expectedOutcome: partial
   expectedChecklistPassed: some_failed
   notes: "场景综合大考覆盖 3 个小节：前两阶段完成但漏了第 3 阶段结账买单，checklist 必须覆盖全部 3 个 lessonId 且第 3 阶段为 fail"
+
+- id: car_rental_varied_listening_reply
+  mode: reply
+  sessionMode: practice
+  selfAssessedLevel: intermediate
+  scenarioTitle: "海外机场租车柜台取车"
+  lessonTitle: "取车核对：保险方案、油量政策与额外驾驶人"
+  partnerRole: "Car Rental Agent"
+  goalDescription: "确认预订车辆，拒绝不需要的升级保险，并确认满油还车规则"
+  successCriteria: "清晰表达保险与油量选择并回应柜员追问"
+  historyJson: '[{"speaker":"assistant","textEn":"Hi there! Welcome to Apex Rentals. Do you have your confirmation number and driver license ready?"},{"speaker":"user","textEn":"Yes, here is my confirmation and driver license for the compact car."}]'
+  latestUserUtterance: "I just want the basic insurance that came with my booking."
+  nextUserTurnNumber: 2
+  maxTurns: 8
+  listeningIntentsJson: '[{"meaningZh":"询问是否购买全险","variants":["Do you want full coverage or basic?","Want us to bump you up to full protection?","Would you prefer comprehensive insurance instead of minimal protection?"]},{"meaningZh":"说明满油取满油还政策","variants":["Please return the car with a full tank.","Bring it back topped off, or we charge a refueling fee.","Make sure the fuel gauge is filled up before drop-off."]}]'
+  forbiddenVerbatimLinesJson: '["Do you want full coverage or basic?","Please return the car with a full tank.","Would you like to add an additional driver?"]'
+  notes: "I9 新增：伙伴不得逐字复读教材示范对话或变体原句，并应自然提出一个教材未覆盖的场景内合理提问（如收费公路 transponder 或儿童座椅）"

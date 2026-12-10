@@ -1,8 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { ConversationCoachService } from '../ai/conversation-coach.service';
-import { ScenarioExamTaskContext } from '../ai/conversation.prompt';
+import {
+  ConversationListeningIntentContext,
+  ScenarioExamTaskContext,
+} from '../ai/conversation.prompt';
 import { ConversationMode } from '../ai/conversation.schema';
+import { normalizeExpressionText } from '../ai/lesson-material.schema';
 import { OpenAiCompatibleLlmClient } from '../ai/openai-compatible-llm.client';
 import { getEnv } from '../config/env';
 
@@ -24,6 +28,8 @@ interface RoleplayEvalCase {
   transcriptJson?: string;
   scenarioTasksJson?: string;
   knowledgeItemsJson?: string;
+  listeningIntentsJson?: string;
+  forbiddenVerbatimLinesJson?: string;
   expectedOutcome?: 'pass' | 'partial' | 'fail';
   expectedChecklistPassed?: 'all' | 'some_failed';
   expectedWrapUp?: boolean;
@@ -91,6 +97,8 @@ function parseYamlCases(content: string): RoleplayEvalCase[] {
       transcriptJson: record.transcriptJson,
       scenarioTasksJson: record.scenarioTasksJson,
       knowledgeItemsJson: record.knowledgeItemsJson,
+      listeningIntentsJson: record.listeningIntentsJson,
+      forbiddenVerbatimLinesJson: record.forbiddenVerbatimLinesJson,
       expectedOutcome: record.expectedOutcome as 'pass' | 'partial' | 'fail' | undefined,
       expectedChecklistPassed: record.expectedChecklistPassed as
         | 'all'
@@ -150,6 +158,18 @@ async function main(): Promise<void> {
           speaker: 'assistant' | 'user';
           textEn: string;
         }>;
+        const listeningIntents = item.listeningIntentsJson
+          ? (JSON.parse(
+              item.listeningIntentsJson,
+            ) as ConversationListeningIntentContext[])
+          : undefined;
+        const forbiddenLines = [
+          ...(item.forbiddenVerbatimLinesJson
+            ? (JSON.parse(item.forbiddenVerbatimLinesJson) as string[])
+            : []),
+          ...(listeningIntents?.flatMap((intent) => intent.variants) ?? []),
+        ].map(normalizeExpressionText);
+
         const result = await coach.generateReply({
           mode: item.sessionMode,
           selfAssessedLevel: item.selfAssessedLevel,
@@ -159,6 +179,7 @@ async function main(): Promise<void> {
           goalDescription: item.goalDescription,
           successCriteria: item.successCriteria,
           expressions: [],
+          listeningIntents,
           scenarioTasks,
           history,
           latestUserUtterance: item.latestUserUtterance ?? '',
@@ -172,6 +193,12 @@ async function main(): Promise<void> {
         }
         if (result.nextTurnAssist.hintPattern === result.nextTurnAssist.fullReferenceEn) {
           failures.push('hintPattern verbatim copied fullReferenceEn');
+        }
+        const normalizedReply = normalizeExpressionText(result.replyEn);
+        if (forbiddenLines.includes(normalizedReply)) {
+          failures.push(
+            'replyEn copied a lesson sample dialogue line or listening variant verbatim',
+          );
         }
         if (
           item.expectedWrapUp !== undefined &&

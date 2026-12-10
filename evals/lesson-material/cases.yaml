@@ -37,3 +37,13 @@
   goalDescription: "在远程会议中清晰演示 2 个异常场景，并用开放式问题收集 PM 意见与优先级"
   successCriteria: "表达自然得体，能接住 PM 的直接反馈并确认后续行动"
   notes: "中英混杂输入演化出的职场演示课，检验远程协作口语地道度"
+
+- id: intermediate_car_rental_counter
+  selfAssessedLevel: intermediate
+  scenarioTitle: "海外机场租车柜台取车"
+  scenarioRawInput: "去美国自驾游，在机场租车柜台办理取车，经常听不懂柜员推销保险、问油量政策和额外驾驶人"
+  lessonTitle: "取车核对：保险方案、油量政策与额外驾驶人"
+  lessonSummary: "核对预订信息，听懂柜员关于全险、满油还车与额外驾驶人的多变提问并明确表达选择"
+  goalDescription: "确认预订车辆，礼貌拒绝不需要的升级保险，确认满油还车规则并说明是否添加第二驾驶人"
+  successCriteria: "能准确听懂柜员不同说法的推销与确认问题，并给出清晰、礼貌的回应"
+  notes: "I9 新增：对方提问方式多变的真实高压场景，检验对方意图变体自然度、换词改述重合率与干扰项质量"
