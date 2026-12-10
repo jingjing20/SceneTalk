@@ -232,6 +232,24 @@ describe('ConversationService (I4)', () => {
       return created;
     });
 
+    prisma.conversationSession.updateMany.mockImplementation(
+      async ({ where, data }: any) => {
+        if (
+          where.status !== undefined &&
+          session.status !== where.status
+        ) {
+          return { count: 0 };
+        }
+        if (
+          where.turnCount !== undefined &&
+          session.turnCount !== where.turnCount
+        ) {
+          return { count: 0 };
+        }
+        Object.assign(session, data);
+        return { count: 1 };
+      },
+    );
     prisma.conversationSession.update.mockImplementation(async ({ data }: any) => {
       Object.assign(session, data);
       return { ...session };
@@ -616,6 +634,24 @@ describe('ConversationService (I4)', () => {
     prisma.conversationSession.findFirst.mockImplementation(() =>
       Promise.resolve({ ...session, turns: [...session.turns] }),
     );
+    prisma.conversationSession.updateMany.mockImplementation(
+      async ({ where, data }: any) => {
+        if (
+          where.status !== undefined &&
+          session.status !== where.status
+        ) {
+          return { count: 0 };
+        }
+        if (
+          where.turnCount !== undefined &&
+          session.turnCount !== where.turnCount
+        ) {
+          return { count: 0 };
+        }
+        Object.assign(session, data);
+        return { count: 1 };
+      },
+    );
     prisma.conversationSession.update.mockImplementation(async ({ data }: any) => {
       Object.assign(session, data);
       return { ...session };
@@ -873,5 +909,174 @@ describe('ConversationService (I4)', () => {
     expect(started.session.maxHints).toBe(1);
     expect(started.session.maxTurns).toBe(8);
     expect(started.session.turns[0]?.coachHint?.fullReferenceEn).toBe('');
+  });
+
+  it('recovers idempotently when concurrent submitTurn hits optimistic lock or P2002 for same idempotencyKey', async () => {
+    const { prisma, coach, service } = createDeps();
+    const now = new Date('2026-12-04T03:05:00.000Z');
+    const initialSession = makeSessionFixture();
+    const persistedSession = makeSessionFixture({
+      turnCount: 1,
+      turns: [
+        ...makeSessionFixture().turns,
+        {
+          id: 'u-concurrent',
+          sessionId: SESSION_ID,
+          turnIndex: 1,
+          speaker: ConversationSpeaker.user,
+          textEn: 'I am here for sightseeing.',
+          translationZh: null,
+          inputMode: 'voice',
+          assistanceLevel: AssistanceLevel.none,
+          idempotencyKey: IDEM_1,
+          sttDurationMs: 1200,
+          coachHintJson: null,
+          createdAt: now,
+        },
+        {
+          id: 'a-concurrent',
+          sessionId: SESSION_ID,
+          turnIndex: 2,
+          speaker: ConversationSpeaker.assistant,
+          textEn: 'Enjoy your trip! How long will you stay?',
+          translationZh: '祝您旅途愉快！您会停留多久？',
+          inputMode: null,
+          assistanceLevel: null,
+          idempotencyKey: null,
+          sttDurationMs: null,
+          coachHintJson: {
+            hintKeywords: ['five days'],
+            hintPattern: 'I will stay for ...',
+            fullReferenceEn: "I'll stay for five days.",
+          },
+          createdAt: now,
+        },
+      ],
+    });
+
+    prisma.conversationSession.findFirst
+      .mockResolvedValueOnce(initialSession)
+      .mockResolvedValueOnce(persistedSession);
+    prisma.conversationSession.updateMany.mockResolvedValueOnce({ count: 0 });
+    coach.generateReply.mockResolvedValueOnce({
+      replyEn: 'Duplicate reply that must not be persisted',
+      translationZh: '不应落库的重复回复',
+      taskGoalReached: false,
+      shouldWrapUp: false,
+      nextTurnAssist: {
+        hintKeywords: ['stay'],
+        hintPattern: 'I will stay ...',
+        fullReferenceEn: 'I will stay.',
+      },
+    });
+
+    const result = await service.submitTurn(USER_A, SESSION_ID, {
+      textEn: 'I am here for sightseeing.',
+      inputMode: 'voice',
+      assistanceLevel: 'none',
+      sttDurationMs: 1200,
+      idempotencyKey: IDEM_1,
+    });
+
+    expect(result.userTurn.id).toBe('u-concurrent');
+    expect(result.assistantTurn.id).toBe('a-concurrent');
+    expect(prisma.conversationTurn.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects submitTurn with SESSION_NOT_ACTIVE if session finishes concurrently during LLM call', async () => {
+    const { prisma, coach, service } = createDeps();
+    const activeSession = makeSessionFixture();
+    const completedSession = makeSessionFixture({
+      status: ConversationSessionStatus.completed,
+      completedAt: new Date('2026-12-04T03:06:00.000Z'),
+    });
+
+    prisma.conversationSession.findFirst
+      .mockResolvedValueOnce(activeSession)
+      .mockResolvedValueOnce(completedSession);
+    prisma.conversationSession.updateMany.mockResolvedValueOnce({ count: 0 });
+    coach.generateReply.mockResolvedValueOnce({
+      replyEn: 'Late reply after finish.',
+      translationZh: '结束后的迟到回复。',
+      taskGoalReached: false,
+      shouldWrapUp: false,
+      nextTurnAssist: {
+        hintKeywords: ['stay'],
+        hintPattern: 'I will stay ...',
+        fullReferenceEn: 'I will stay.',
+      },
+    });
+
+    await expect(
+      service.submitTurn(USER_A, SESSION_ID, {
+        textEn: 'One more thing.',
+        inputMode: 'text',
+        assistanceLevel: 'none',
+        idempotencyKey: IDEM_2,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'SESSION_NOT_ACTIVE' },
+    });
+    expect(prisma.conversationTurn.create).not.toHaveBeenCalled();
+  });
+
+  it('returns existing completed feedback when concurrent finishConversation loses active claim', async () => {
+    const { prisma, coach, service } = createDeps();
+    const now = new Date('2026-12-04T03:08:00.000Z');
+    const activeWithTurn = makeSessionFixture({
+      turnCount: 1,
+      turns: [
+        ...makeSessionFixture().turns,
+        {
+          id: 'u-1',
+          sessionId: SESSION_ID,
+          turnIndex: 1,
+          speaker: ConversationSpeaker.user,
+          textEn: 'Sightseeing for five days.',
+          translationZh: null,
+          inputMode: 'text',
+          assistanceLevel: AssistanceLevel.none,
+          idempotencyKey: IDEM_1,
+          sttDurationMs: null,
+          coachHintJson: null,
+          createdAt: now,
+        },
+      ],
+    });
+    const completedSession = makeSessionFixture({
+      status: ConversationSessionStatus.completed,
+      turnCount: 1,
+      evidenceId: EVIDENCE_ID,
+      completedAt: now,
+      summaryFeedbackJson: {
+        outcome: 'pass',
+        overallFeedback: '表达清晰自然。',
+        strengths: ['直接给出目的与天数。'],
+        checklist: [],
+        demonstratedKnowledgeItemIds: [],
+        corrections: [],
+      },
+    });
+
+    prisma.conversationSession.findFirst
+      .mockResolvedValueOnce(activeWithTurn)
+      .mockResolvedValueOnce(completedSession);
+    prisma.conversationSession.updateMany.mockResolvedValueOnce({ count: 0 });
+    coach.evaluateSession.mockResolvedValueOnce({
+      outcome: 'pass',
+      overallFeedback: '并发产生的第二次评估不应落库。',
+      strengths: ['ok'],
+      checklist: [],
+      demonstratedKnowledgeItemIds: [],
+      corrections: [],
+    });
+
+    const finished = await service.finishConversation(USER_A, SESSION_ID, {
+      idempotencyKey: IDEM_FINISH,
+    });
+
+    expect(finished.evidenceId).toBe(EVIDENCE_ID);
+    expect(finished.overallFeedback).toBe('表达清晰自然。');
+    expect(prisma.evidenceRecord.create).not.toHaveBeenCalled();
   });
 });

@@ -115,48 +115,4 @@ export class MasteryDerivationService {
       nextReviewAt: derived.nextReviewAt,
     };
   }
-
-  /**
-   * Backfills historical I3/I4 evidence into mastery_state & next_review_at once
-   * for items whose lastReviewedAt is still null despite having evidence/errors.
-   */
-  async syncUntrackedItemsForUser(userId: string): Promise<void> {
-    const candidates = await this.prisma.knowledgeItem.findMany({
-      where: {
-        userId,
-        lastReviewedAt: null,
-        OR: [
-          {
-            evidenceRecords: {
-              some: {
-                userId,
-                sourceType: {
-                  in: [
-                    EvidenceSourceType.practice,
-                    EvidenceSourceType.review,
-                    EvidenceSourceType.conversation,
-                  ],
-                },
-              },
-            },
-          },
-          {
-            errorRecords: {
-              some: {
-                userId,
-                evidence: {
-                  sourceType: EvidenceSourceType.conversation,
-                },
-              },
-            },
-          },
-        ],
-      },
-      select: { id: true },
-    });
-
-    for (const candidate of candidates) {
-      await this.recomputeKnowledgeItem(this.prisma, userId, candidate.id);
-    }
-  }
 }

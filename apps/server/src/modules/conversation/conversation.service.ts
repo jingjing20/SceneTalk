@@ -17,6 +17,7 @@ import { AiQuotaService } from '../../ai/ai-quota.service';
 import { ConversationCoachService } from '../../ai/conversation-coach.service';
 import { ConversationMode } from '../../ai/conversation.schema';
 import { SpeechTranscriptionService } from '../../ai/speech-transcription.service';
+import { isPrismaUniqueConstraintError } from '../../infra/prisma/prisma-errors';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { ConversationEvaluationService } from './conversation-evaluation.service';
 import {
@@ -49,6 +50,8 @@ import {
 import { ScenarioExamService } from './scenario-exam.service';
 
 export * from './conversation.types';
+
+class TurnConcurrencyConflictError extends Error {}
 
 @Injectable()
 export class ConversationService {
@@ -416,30 +419,13 @@ export class ConversationService {
     const { textEn, inputMode, assistanceLevel, sttDurationMs, idempotencyKey } =
       parsed.data;
 
-    const existingUserTurn = session.turns.find(
-      (t) => t.idempotencyKey === idempotencyKey,
+    const existingResponse = this.buildIdempotentTurnResponse(
+      session,
+      idempotencyKey,
+      mode,
     );
-    if (existingUserTurn) {
-      const pairedAssistant = session.turns.find(
-        (t) => t.turnIndex === existingUserTurn.turnIndex + 1,
-      );
-      if (pairedAssistant) {
-        return {
-          session: {
-            id: session.id,
-            mode,
-            status: session.status,
-            turnCount: session.turnCount,
-            maxTurns: session.maxTurns,
-            hintCount: session.hintCount ?? 0,
-            maxHints: session.maxHints ?? null,
-            highestAssistanceLevel: session.highestAssistanceLevel,
-          },
-          userTurn: mapConversationTurn(existingUserTurn, mode),
-          assistantTurn: mapConversationTurn(pairedAssistant, mode),
-          shouldWrapUp: session.turnCount >= session.maxTurns,
-        };
-      }
+    if (existingResponse) {
+      return existingResponse;
     }
 
     if (session.status !== ConversationSessionStatus.active) {
@@ -506,59 +492,147 @@ export class ConversationService {
         ? session.turns[session.turns.length - 1]!.turnIndex
         : -1;
 
-    const saved = await this.prisma.$transaction(async (tx) => {
-      const userTurn = await tx.conversationTurn.create({
-        data: {
-          sessionId: session.id,
-          turnIndex: lastTurnIndex + 1,
-          speaker: ConversationSpeaker.user,
-          textEn,
-          inputMode: inputMode as ConversationInputMode,
-          assistanceLevel: assistanceLevel as AssistanceLevel,
-          idempotencyKey,
-          sttDurationMs: sttDurationMs ?? null,
-        },
-      });
+    let saved;
+    try {
+      saved = await this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.conversationSession.updateMany({
+          where: {
+            id: session.id,
+            status: ConversationSessionStatus.active,
+            turnCount: session.turnCount,
+          },
+          data: {
+            turnCount: nextUserTurnNumber,
+            hintCount: nextHintCount,
+            highestAssistanceLevel: nextHighestAssistance,
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new TurnConcurrencyConflictError();
+        }
 
-      const assistantTurn = await tx.conversationTurn.create({
-        data: {
-          sessionId: session.id,
-          turnIndex: lastTurnIndex + 2,
-          speaker: ConversationSpeaker.assistant,
-          textEn: reply.replyEn,
-          translationZh: reply.translationZh,
-          coachHintJson:
-            reply.nextTurnAssist as unknown as Prisma.InputJsonValue,
-        },
-      });
+        const userTurn = await tx.conversationTurn.create({
+          data: {
+            sessionId: session.id,
+            turnIndex: lastTurnIndex + 1,
+            speaker: ConversationSpeaker.user,
+            textEn,
+            inputMode: inputMode as ConversationInputMode,
+            assistanceLevel: assistanceLevel as AssistanceLevel,
+            idempotencyKey,
+            sttDurationMs: sttDurationMs ?? null,
+          },
+        });
 
-      const updatedSession = await tx.conversationSession.update({
-        where: { id: session.id },
-        data: {
-          turnCount: nextUserTurnNumber,
-          hintCount: nextHintCount,
-          highestAssistanceLevel: nextHighestAssistance,
-        },
-      });
+        const assistantTurn = await tx.conversationTurn.create({
+          data: {
+            sessionId: session.id,
+            turnIndex: lastTurnIndex + 2,
+            speaker: ConversationSpeaker.assistant,
+            textEn: reply.replyEn,
+            translationZh: reply.translationZh,
+            coachHintJson:
+              reply.nextTurnAssist as unknown as Prisma.InputJsonValue,
+          },
+        });
 
-      return { updatedSession, userTurn, assistantTurn };
-    });
+        return { userTurn, assistantTurn };
+      });
+    } catch (error) {
+      if (
+        error instanceof TurnConcurrencyConflictError ||
+        isPrismaUniqueConstraintError(error)
+      ) {
+        return this.resolveTurnConflict(userId, sessionId, idempotencyKey, mode);
+      }
+      throw error;
+    }
 
     return {
       session: {
-        id: saved.updatedSession.id,
+        id: session.id,
         mode,
-        status: saved.updatedSession.status,
-        turnCount: saved.updatedSession.turnCount,
-        maxTurns: saved.updatedSession.maxTurns,
-        hintCount: saved.updatedSession.hintCount ?? nextHintCount,
-        maxHints: saved.updatedSession.maxHints ?? session.maxHints ?? null,
-        highestAssistanceLevel: saved.updatedSession.highestAssistanceLevel,
+        status: ConversationSessionStatus.active,
+        turnCount: nextUserTurnNumber,
+        maxTurns: session.maxTurns,
+        hintCount: nextHintCount,
+        maxHints: session.maxHints ?? null,
+        highestAssistanceLevel: nextHighestAssistance,
       },
       userTurn: mapConversationTurn(saved.userTurn, mode),
       assistantTurn: mapConversationTurn(saved.assistantTurn, mode),
       shouldWrapUp,
     };
+  }
+
+  private buildIdempotentTurnResponse(
+    session: NonNullable<Awaited<ReturnType<typeof loadFullConversationSession>>>,
+    idempotencyKey: string,
+    mode: ConversationSessionMode,
+  ): SubmitTurnResponse | null {
+    const existingUserTurn = session.turns.find(
+      (t) => t.idempotencyKey === idempotencyKey,
+    );
+    if (!existingUserTurn) {
+      return null;
+    }
+    const pairedAssistant = session.turns.find(
+      (t) => t.turnIndex === existingUserTurn.turnIndex + 1,
+    );
+    if (!pairedAssistant) {
+      return null;
+    }
+
+    return {
+      session: {
+        id: session.id,
+        mode,
+        status: session.status,
+        turnCount: session.turnCount,
+        maxTurns: session.maxTurns,
+        hintCount: session.hintCount ?? 0,
+        maxHints: session.maxHints ?? null,
+        highestAssistanceLevel: session.highestAssistanceLevel,
+      },
+      userTurn: mapConversationTurn(existingUserTurn, mode),
+      assistantTurn: mapConversationTurn(pairedAssistant, mode),
+      shouldWrapUp: session.turnCount >= session.maxTurns,
+    };
+  }
+
+  private async resolveTurnConflict(
+    userId: string,
+    sessionId: string,
+    idempotencyKey: string,
+    fallbackMode: ConversationSessionMode,
+  ): Promise<SubmitTurnResponse> {
+    const latest = await loadFullConversationSession(
+      this.prisma,
+      userId,
+      sessionId,
+    );
+    if (latest) {
+      const mode = latest.mode ?? fallbackMode;
+      const existing = this.buildIdempotentTurnResponse(
+        latest,
+        idempotencyKey,
+        mode,
+      );
+      if (existing) {
+        return existing;
+      }
+      if (latest.status !== ConversationSessionStatus.active) {
+        throw new ConflictException({
+          code: 'SESSION_NOT_ACTIVE',
+          message: '当前会话已结束，无法继续发言',
+        });
+      }
+    }
+
+    throw new ConflictException({
+      code: 'SESSION_CONCURRENT_UPDATE',
+      message: '会话状态已更新，请刷新后重试',
+    });
   }
 
   finishConversation(

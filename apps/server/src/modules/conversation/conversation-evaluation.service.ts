@@ -20,6 +20,7 @@ import {
   ConversationChecklistItem,
   ConversationMode,
 } from '../../ai/conversation.schema';
+import { isPrismaUniqueConstraintError } from '../../infra/prisma/prisma-errors';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { MasteryDerivationService } from '../review/mastery-derivation.service';
 import { finishConversationSchema } from './conversation.dto';
@@ -35,6 +36,8 @@ import {
   ConversationSummaryFeedbackDto,
   FinishConversationResponse,
 } from './conversation.types';
+
+class FinishConcurrencyConflictError extends Error {}
 
 @Injectable()
 export class ConversationEvaluationService {
@@ -74,31 +77,9 @@ export class ConversationEvaluationService {
 
     const mode = session.mode ?? ConversationSessionMode.practice;
 
-    if (
-      session.status === ConversationSessionStatus.completed &&
-      session.evidenceId &&
-      session.summaryFeedbackJson
-    ) {
-      const cached = parseSummaryFeedback(session.summaryFeedbackJson);
-      if (cached) {
-        return {
-          sessionId: session.id,
-          mode,
-          status: session.status,
-          evidenceId: session.evidenceId,
-          highestAssistanceLevel: session.highestAssistanceLevel,
-          hintCount: session.hintCount ?? 0,
-          maxHints: session.maxHints ?? null,
-          passed: session.passed ?? null,
-          outcome: cached.outcome,
-          overallFeedback: cached.overallFeedback,
-          strengths: cached.strengths,
-          checklist: cached.checklist,
-          demonstratedKnowledgeItemIds: cached.demonstratedKnowledgeItemIds,
-          corrections: cached.corrections,
-          completedAt: (session.completedAt ?? session.updatedAt).toISOString(),
-        };
-      }
+    const existingCompleted = this.buildCompletedResponse(session, mode);
+    if (existingCompleted) {
+      return existingCompleted;
     }
 
     if (session.status !== ConversationSessionStatus.active) {
@@ -183,124 +164,145 @@ export class ConversationEvaluationService {
     const scenarioId =
       session.scenarioId ?? session.lesson?.path?.scenarioId ?? null;
 
-    const result = await this.prisma.$transaction(async (tx) => {
-      const evidence = await tx.evidenceRecord.create({
-        data: {
-          userId,
-          lessonId: session.lessonId,
-          communicationTaskId: session.communicationTaskId,
-          conversationSessionId: session.id,
-          idempotencyKey: parsed.data.idempotencyKey,
-          sourceType: EvidenceSourceType.conversation,
-          assistanceLevel: session.highestAssistanceLevel,
-          userAnswer: userAnswerSummary,
-          outcome: summaryFeedback.outcome,
-          feedbackJson: summaryFeedback as unknown as Prisma.InputJsonValue,
-        },
-      });
-
-      const touchedKnowledgeIds = new Set<string>();
-      for (const correction of summaryFeedback.corrections) {
-        if (correction.knowledgeItemId) {
-          touchedKnowledgeIds.add(correction.knowledgeItemId);
-        }
-        await tx.errorRecord.create({
+    let result;
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.conversationSession.updateMany({
+          where: {
+            id: session.id,
+            status: ConversationSessionStatus.active,
+          },
           data: {
-            userId,
-            evidenceId: evidence.id,
-            lessonId: session.lessonId,
-            knowledgeItemId: correction.knowledgeItemId,
-            errorCategory: correction.category,
-            wrongText: correction.originalSegment,
-            correctedText: correction.suggestedSegment,
-            reasonZh: correction.reasonZh,
+            status: ConversationSessionStatus.completed,
+            completedAt,
+            passed,
+            summaryFeedbackJson:
+              summaryFeedback as unknown as Prisma.InputJsonValue,
           },
         });
-      }
+        if (claimed.count !== 1) {
+          throw new FinishConcurrencyConflictError();
+        }
 
-      for (const knowledgeItemId of summaryFeedback.demonstratedKnowledgeItemIds) {
-        touchedKnowledgeIds.add(knowledgeItemId);
-        await tx.evidenceRecord.create({
+        const evidence = await tx.evidenceRecord.create({
           data: {
             userId,
             lessonId: session.lessonId,
-            communicationTaskId: null,
-            knowledgeItemId,
+            communicationTaskId: session.communicationTaskId,
             conversationSessionId: session.id,
-            idempotencyKey: `${parsed.data.idempotencyKey}:ki:${knowledgeItemId}`,
+            idempotencyKey: parsed.data.idempotencyKey,
             sourceType: EvidenceSourceType.conversation,
             assistanceLevel: session.highestAssistanceLevel,
             userAnswer: userAnswerSummary,
-            outcome: EvidenceOutcome.pass,
-            feedbackJson: {
-              demonstratedInSessionId: session.id,
-              mode,
-            } as Prisma.InputJsonValue,
+            outcome: summaryFeedback.outcome,
+            feedbackJson: summaryFeedback as unknown as Prisma.InputJsonValue,
           },
         });
-      }
 
-      for (const knowledgeItemId of touchedKnowledgeIds) {
-        await this.masteryDerivation.recomputeKnowledgeItem(
-          tx,
-          userId,
-          knowledgeItemId,
-        );
-      }
-
-      await tx.conversationSession.update({
-        where: { id: session.id },
-        data: {
-          status: ConversationSessionStatus.completed,
-          completedAt,
-          evidenceId: evidence.id,
-          passed,
-          summaryFeedbackJson:
-            summaryFeedback as unknown as Prisma.InputJsonValue,
-        },
-      });
-
-      if (mode === ConversationSessionMode.lesson_exam && session.lessonId) {
-        if (passed === true) {
-          await tx.lessonProgress.upsert({
-            where: {
-              userId_lessonId: { userId, lessonId: session.lessonId },
-            },
-            create: {
+        const touchedKnowledgeIds = new Set<string>();
+        for (const correction of summaryFeedback.corrections) {
+          if (correction.knowledgeItemId) {
+            touchedKnowledgeIds.add(correction.knowledgeItemId);
+          }
+          await tx.errorRecord.create({
+            data: {
               userId,
+              evidenceId: evidence.id,
               lessonId: session.lessonId,
-              status: LessonProgressStatus.completed,
-              completedAt,
+              knowledgeItemId: correction.knowledgeItemId,
+              errorCategory: correction.category,
+              wrongText: correction.originalSegment,
+              correctedText: correction.suggestedSegment,
+              reasonZh: correction.reasonZh,
             },
-            update: {
-              status: LessonProgressStatus.completed,
-              completedAt,
-            },
-          });
-        } else {
-          await tx.lessonProgress.upsert({
-            where: {
-              userId_lessonId: { userId, lessonId: session.lessonId },
-            },
-            create: {
-              userId,
-              lessonId: session.lessonId,
-              status: LessonProgressStatus.in_progress,
-            },
-            update: {},
           });
         }
-      }
 
-      if (scenarioId && tx.scenario?.updateMany) {
-        await tx.scenario.updateMany({
-          where: { id: scenarioId, archivedAt: null },
-          data: { updatedAt: completedAt },
+        for (const knowledgeItemId of summaryFeedback.demonstratedKnowledgeItemIds) {
+          touchedKnowledgeIds.add(knowledgeItemId);
+          await tx.evidenceRecord.create({
+            data: {
+              userId,
+              lessonId: session.lessonId,
+              communicationTaskId: null,
+              knowledgeItemId,
+              conversationSessionId: session.id,
+              idempotencyKey: `${parsed.data.idempotencyKey}:ki:${knowledgeItemId}`,
+              sourceType: EvidenceSourceType.conversation,
+              assistanceLevel: session.highestAssistanceLevel,
+              userAnswer: userAnswerSummary,
+              outcome: EvidenceOutcome.pass,
+              feedbackJson: {
+                demonstratedInSessionId: session.id,
+                mode,
+              } as Prisma.InputJsonValue,
+            },
+          });
+        }
+
+        for (const knowledgeItemId of touchedKnowledgeIds) {
+          await this.masteryDerivation.recomputeKnowledgeItem(
+            tx,
+            userId,
+            knowledgeItemId,
+          );
+        }
+
+        await tx.conversationSession.update({
+          where: { id: session.id },
+          data: { evidenceId: evidence.id },
         });
-      }
 
-      return evidence;
-    });
+        if (mode === ConversationSessionMode.lesson_exam && session.lessonId) {
+          if (passed === true) {
+            await tx.lessonProgress.upsert({
+              where: {
+                userId_lessonId: { userId, lessonId: session.lessonId },
+              },
+              create: {
+                userId,
+                lessonId: session.lessonId,
+                status: LessonProgressStatus.completed,
+                completedAt,
+              },
+              update: {
+                status: LessonProgressStatus.completed,
+                completedAt,
+              },
+            });
+          } else {
+            await tx.lessonProgress.upsert({
+              where: {
+                userId_lessonId: { userId, lessonId: session.lessonId },
+              },
+              create: {
+                userId,
+                lessonId: session.lessonId,
+                status: LessonProgressStatus.in_progress,
+              },
+              update: {},
+            });
+          }
+        }
+
+        if (scenarioId && tx.scenario?.updateMany) {
+          await tx.scenario.updateMany({
+            where: { id: scenarioId, archivedAt: null },
+            data: { updatedAt: completedAt },
+          });
+        }
+
+        return evidence;
+      });
+    } catch (error) {
+      if (
+        error instanceof FinishConcurrencyConflictError ||
+        isPrismaUniqueConstraintError(error)
+      ) {
+        return this.resolveFinishConflict(userId, sessionId, mode);
+      }
+      throw error;
+    }
 
     return {
       sessionId: session.id,
@@ -319,5 +321,67 @@ export class ConversationEvaluationService {
       corrections: summaryFeedback.corrections,
       completedAt: completedAt.toISOString(),
     };
+  }
+
+  private buildCompletedResponse(
+    session: NonNullable<Awaited<ReturnType<typeof loadFullConversationSession>>>,
+    mode: ConversationSessionMode,
+  ): FinishConversationResponse | null {
+    if (
+      session.status !== ConversationSessionStatus.completed ||
+      !session.evidenceId ||
+      !session.summaryFeedbackJson
+    ) {
+      return null;
+    }
+
+    const cached = parseSummaryFeedback(session.summaryFeedbackJson);
+    if (!cached) {
+      return null;
+    }
+
+    return {
+      sessionId: session.id,
+      mode,
+      status: session.status,
+      evidenceId: session.evidenceId,
+      highestAssistanceLevel: session.highestAssistanceLevel,
+      hintCount: session.hintCount ?? 0,
+      maxHints: session.maxHints ?? null,
+      passed: session.passed ?? null,
+      outcome: cached.outcome,
+      overallFeedback: cached.overallFeedback,
+      strengths: cached.strengths,
+      checklist: cached.checklist,
+      demonstratedKnowledgeItemIds: cached.demonstratedKnowledgeItemIds,
+      corrections: cached.corrections,
+      completedAt: (session.completedAt ?? session.updatedAt).toISOString(),
+    };
+  }
+
+  private async resolveFinishConflict(
+    userId: string,
+    sessionId: string,
+    fallbackMode: ConversationSessionMode,
+  ): Promise<FinishConversationResponse> {
+    const latest = await loadFullConversationSession(
+      this.prisma,
+      userId,
+      sessionId,
+    );
+    if (latest) {
+      const completed = this.buildCompletedResponse(
+        latest,
+        latest.mode ?? fallbackMode,
+      );
+      if (completed) {
+        return completed;
+      }
+    }
+
+    throw new ConflictException({
+      code: 'SESSION_NOT_ACTIVE',
+      message: '当前会话状态不可结束评估',
+    });
   }
 }

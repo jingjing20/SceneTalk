@@ -42,7 +42,6 @@ describe('ReviewService (I5)', () => {
     const evaluator = { evaluate: jest.fn() };
     const masteryDerivation = {
       recomputeKnowledgeItem: jest.fn(),
-      syncUntrackedItemsForUser: jest.fn().mockResolvedValue(undefined),
     };
     const sttClient = { transcribe: jest.fn() };
     const speechTranscription = new SpeechTranscriptionService(
@@ -422,5 +421,63 @@ describe('ReviewService (I5)', () => {
     const third = await service.generateReviewPrompt(USER_A, K_ID);
     expect(third.promptZh).toBe('租车柜台请出示护照，自然递给对方。');
     expect(promptGenerator.generate).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers idempotently when concurrent submitReviewAttempt hits P2002 unique constraint', async () => {
+    const { prisma, evaluator, service } = createDeps();
+    const now = new Date('2026-12-04T08:00:00.000Z');
+
+    prisma.knowledgeItem.findFirst
+      .mockResolvedValueOnce({
+        id: K_ID,
+        userId: USER_A,
+        expression: 'Here is my passport.',
+        masteryState: KnowledgeMasteryState.assisted,
+        nextReviewAt: now,
+        user: { profile: { selfAssessedLevel: 'beginner' } },
+        lessonLinks: [],
+      })
+      .mockResolvedValueOnce({
+        masteryState: KnowledgeMasteryState.independent,
+        nextReviewAt: now,
+      });
+
+    prisma.evidenceRecord.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'ev-race-winner',
+        outcome: EvidenceOutcome.pass,
+        assistanceLevel: AssistanceLevel.none,
+        userAnswer: 'Here is my passport.',
+        feedbackJson: {
+          overallFeedback: '表达自然准确！',
+          naturalRewrite: 'Here is my passport.',
+          corrections: [],
+          previousMasteryState: KnowledgeMasteryState.assisted,
+          newMasteryState: KnowledgeMasteryState.independent,
+          nextReviewAt: now.toISOString(),
+        },
+        createdAt: now,
+      });
+
+    evaluator.evaluate.mockResolvedValueOnce({
+      outcome: 'pass',
+      overallFeedback: '表达自然准确！',
+      naturalRewrite: 'Here is my passport.',
+      corrections: [],
+    });
+    prisma.evidenceRecord.create.mockRejectedValueOnce({ code: 'P2002' });
+
+    const result = await service.submitReviewAttempt(USER_A, K_ID, {
+      itemType: 'speaking_recall',
+      promptZh: '在酒店前台办理入住时递上你的护照。',
+      referenceAnswerEn: 'Here is my passport.',
+      userAnswer: 'Here is my passport.',
+      assistanceLevel: 'none',
+      idempotencyKey: IDEM_1,
+    });
+
+    expect(result.evidenceId).toBe('ev-race-winner');
+    expect(result.newMasteryState).toBe(KnowledgeMasteryState.independent);
   });
 });

@@ -67,7 +67,7 @@ export class SpeechService {
       };
     }
 
-    await this.aiQuota.assertAndConsume();
+    await this.aiQuota.assertAndConsumeTts();
 
     let result;
     try {
