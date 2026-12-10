@@ -26,8 +26,8 @@ const envSchema = z.object({
   SILICONFLOW_TTS_BASE_URL: z.string().url().default('https://api.siliconflow.cn/v1'),
   SILICONFLOW_TTS_MODEL: z.string().min(1).default('FunAudioLLM/CosyVoice2-0.5B'),
   SILICONFLOW_TTS_VOICE: z.string().min(1).default('FunAudioLLM/CosyVoice2-0.5B:anna'),
-  AI_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(0).default(200),
-  TTS_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(0).default(500),
+  AI_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(0).default(2000),
+  TTS_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(0).default(2000),
 });
 
 export type AppRole = z.infer<typeof appRoleSchema>;
