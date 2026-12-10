@@ -11,8 +11,20 @@ export const generateMaterialSchema = z.object({
 
 export const updateProgressSchema = z.object({
   status: z.enum(['not_started', 'in_progress']).optional(),
-  lastSection: z.enum(['overview', 'expressions', 'dialogue']).optional(),
+  lastSection: z.enum(['overview', 'expressions', 'listening', 'dialogue']).optional(),
   checkedItemIds: z.array(z.string().uuid('Invalid knowledge item id')).max(30).optional(),
+});
+
+export const submitListeningCheckSchema = z.object({
+  knowledgeItemId: z.string().uuid('Invalid knowledge item id'),
+  variantId: z.string().trim().min(1, 'variantId is required').max(16),
+  selectedOptionId: z.enum(['a', 'b', 'c', 'd']),
+  usedAssistance: z.boolean(),
+  idempotencyKey: z
+    .string()
+    .trim()
+    .min(8, 'idempotencyKey must be at least 8 characters')
+    .max(128, 'idempotencyKey must be at most 128 characters'),
 });
 
 export const shadowingCheckSchema = z.object({
@@ -26,4 +38,5 @@ export const shadowingCheckSchema = z.object({
 
 export type GenerateMaterialDto = z.infer<typeof generateMaterialSchema>;
 export type UpdateProgressDto = z.infer<typeof updateProgressSchema>;
+export type SubmitListeningCheckDto = z.infer<typeof submitListeningCheckSchema>;
 export type ShadowingCheckDto = z.infer<typeof shadowingCheckSchema>;

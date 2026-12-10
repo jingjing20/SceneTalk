@@ -25,6 +25,7 @@ import {
   LearningService,
   LessonMaterialResponse,
   LessonProgressDto,
+  ListeningCheckResponse,
   ShadowingCheckResponse,
 } from './learning.service';
 
@@ -70,6 +71,22 @@ export class LearningController {
     @Body() body: unknown,
   ): Promise<LessonProgressDto> {
     return this.learningService.updateProgress(user.userId, lessonId, body);
+  }
+
+  @Post(':lessonId/listening-checks')
+  async submitListeningCheck(
+    @CurrentUser() user: AuthUser,
+    @Param('lessonId') lessonId: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<ListeningCheckResponse> {
+    const result = await this.learningService.submitListeningCheck(
+      user.userId,
+      lessonId,
+      body,
+    );
+    response.status(result.alreadyExists ? HttpStatus.OK : HttpStatus.CREATED);
+    return result.data;
   }
 
   @Post(':lessonId/shadowing/check')

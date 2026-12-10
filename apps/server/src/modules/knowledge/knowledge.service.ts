@@ -8,12 +8,18 @@ import {
   ErrorCategory,
   EvidenceOutcome,
   EvidenceSourceType,
+  KnowledgeKind,
   KnowledgeMasteryState,
   KnowledgeUsageSlot,
   Prisma,
 } from '@prisma/client';
 import { z } from 'zod';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import {
+  ListeningSuggestedResponse,
+  ListeningVariant,
+  parseStoredListeningJson,
+} from '../learning/listening.types';
 import {
   listKnowledgeErrorsQuerySchema,
   listKnowledgeItemsQuerySchema,
@@ -35,6 +41,7 @@ export interface KnowledgeSummaryDto {
 
 export interface KnowledgeListItemDto {
   knowledgeItemId: string;
+  kind: KnowledgeKind;
   expression: string;
   meaningZh: string;
   usageSlot: KnowledgeUsageSlot;
@@ -97,12 +104,15 @@ export interface KnowledgeDetailErrorDto {
 
 export interface KnowledgeDetailResponse {
   knowledgeItemId: string;
+  kind: KnowledgeKind;
   expression: string;
   meaningZh: string;
   usageSlot: KnowledgeUsageSlot;
   usageNote: string;
   exampleEn: string;
   exampleZh: string;
+  variants?: ListeningVariant[];
+  suggestedResponses?: ListeningSuggestedResponse[];
   masteryState: KnowledgeMasteryState;
   lastReviewedAt: string | null;
   nextReviewAt: string | null;
@@ -159,10 +169,11 @@ export class KnowledgeService {
       });
     }
 
-    const { q, scenarioId, masteryState, limit, offset } = parsed.data;
+    const { q, scenarioId, kind, masteryState, limit, offset } = parsed.data;
     const scopeWhere: Prisma.KnowledgeItemWhereInput = {
       userId,
       ...(scenarioId ? buildItemScenarioFilter(scenarioId) : {}),
+      ...(kind ? { kind } : {}),
     };
     const where: Prisma.KnowledgeItemWhereInput = {
       ...scopeWhere,
@@ -267,6 +278,7 @@ export class KnowledgeService {
       const latestLesson = row.lessonLinks[0]?.lesson ?? null;
       return {
         knowledgeItemId: row.id,
+        kind: row.kind ?? KnowledgeKind.expression,
         expression: row.expression,
         meaningZh: row.meaningZh,
         usageSlot: row.usageSlot,
@@ -365,14 +377,27 @@ export class KnowledgeService {
       });
     }
 
+    const itemKind = item.kind ?? KnowledgeKind.expression;
+    const listening =
+      itemKind === KnowledgeKind.listening_intent
+        ? parseStoredListeningJson(item.listeningJson)
+        : null;
+
     return {
       knowledgeItemId: item.id,
+      kind: itemKind,
       expression: item.expression,
       meaningZh: item.meaningZh,
       usageSlot: item.usageSlot,
       usageNote: item.usageNote,
       exampleEn: item.exampleEn,
       exampleZh: item.exampleZh,
+      ...(listening
+        ? {
+            variants: listening.variants,
+            suggestedResponses: listening.suggestedResponses,
+          }
+        : {}),
       masteryState: item.masteryState,
       lastReviewedAt: item.lastReviewedAt?.toISOString() ?? null,
       nextReviewAt: item.nextReviewAt?.toISOString() ?? null,

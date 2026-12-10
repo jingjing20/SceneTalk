@@ -1,13 +1,17 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import {
   AssistanceLevel,
   EvidenceOutcome,
   EvidenceSourceType,
+  KnowledgeKind,
   KnowledgeMasteryState,
   KnowledgeUsageSlot,
 } from '@prisma/client';
 import { SpeechTranscriptionService } from '../../ai/speech-transcription.service';
-import { ReviewService } from './review.service';
+import {
+  ExpressionReviewPromptResponse,
+  ReviewService,
+} from './review.service';
 
 const USER_A = '11111111-1111-4111-8111-111111111111';
 const USER_B = '22222222-2222-4222-8222-222222222222';
@@ -23,6 +27,7 @@ describe('ReviewService (I5)', () => {
       },
       evidenceRecord: {
         findUnique: jest.fn(),
+        findMany: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -380,8 +385,14 @@ describe('ReviewService (I5)', () => {
         referenceAnswerEn: 'Sure, here is my passport.',
       });
 
-    const first = await service.generateReviewPrompt(USER_A, K_ID);
-    const second = await service.generateReviewPrompt(USER_A, K_ID);
+    const first = (await service.generateReviewPrompt(
+      USER_A,
+      K_ID,
+    )) as ExpressionReviewPromptResponse;
+    const second = (await service.generateReviewPrompt(
+      USER_A,
+      K_ID,
+    )) as ExpressionReviewPromptResponse;
 
     expect(first.promptZh).toBe('在酒店前台办理入住时递上你的护照。');
     expect(second.promptZh).toBe(first.promptZh);
@@ -418,7 +429,10 @@ describe('ReviewService (I5)', () => {
       idempotencyKey: IDEM_1,
     });
 
-    const third = await service.generateReviewPrompt(USER_A, K_ID);
+    const third = (await service.generateReviewPrompt(
+      USER_A,
+      K_ID,
+    )) as ExpressionReviewPromptResponse;
     expect(third.promptZh).toBe('租车柜台请出示护照，自然递给对方。');
     expect(promptGenerator.generate).toHaveBeenCalledTimes(2);
   });
@@ -479,5 +493,196 @@ describe('ReviewService (I5)', () => {
 
     expect(result.evidenceId).toBe('ev-race-winner');
     expect(result.newMasteryState).toBe(KnowledgeMasteryState.independent);
+  });
+
+  it('I9 AC7: rotates listening_intent variant away from latest evidence without calling LLM or consuming quota', async () => {
+    const { prisma, aiQuota, promptGenerator, service } = createDeps();
+    const listeningJson = {
+      variants: [
+        { id: 'v1', text: 'Do you want full coverage?', style: 'standard' },
+        { id: 'v2', text: 'Want the full protection plan?', style: 'casual' },
+        {
+          id: 'v3',
+          text: 'Should we include comprehensive insurance?',
+          style: 'paraphrase',
+        },
+      ],
+      options: [
+        { id: 'a', textZh: '询问是否购买全险' },
+        { id: 'b', textZh: '询问是否满油还车' },
+        { id: 'c', textZh: '询问是否需要儿童座椅' },
+        { id: 'd', textZh: '询问是否添加额外驾驶人' },
+      ],
+      correctOptionId: 'a',
+      suggestedResponses: [{ en: 'Basic is fine, thanks.', zh: '基础险就好，谢谢。' }],
+    };
+
+    prisma.knowledgeItem.findFirst.mockResolvedValue({
+      id: K_ID,
+      userId: USER_A,
+      kind: KnowledgeKind.listening_intent,
+      expression: 'Do you want full coverage?',
+      meaningZh: '询问是否购买全险',
+      usageNote: '根据行程决定是否升级保险',
+      listeningJson,
+      masteryState: KnowledgeMasteryState.independent,
+      user: { profile: { selfAssessedLevel: 'beginner' } },
+      lessonLinks: [],
+      errorRecords: [],
+    });
+
+    // Latest evidence used v2 -> must NOT return v2
+    prisma.evidenceRecord.findMany.mockResolvedValueOnce([
+      {
+        feedbackJson: { variantId: 'v2' },
+        createdAt: new Date('2026-12-09T10:00:00.000Z'),
+      },
+    ]);
+
+    const prompt = await service.generateReviewPrompt(USER_A, K_ID);
+    expect(prompt.itemType).toBe('listening_comprehension');
+    if (prompt.itemType === 'listening_comprehension') {
+      expect(prompt.variantId).not.toBe('v2');
+      expect(prompt.options).toHaveLength(4);
+      expect('correctOptionId' in prompt).toBe(false);
+    }
+    expect(promptGenerator.generate).not.toHaveBeenCalled();
+    expect(aiQuota.assertAndConsume).not.toHaveBeenCalled();
+
+    // No history -> picks v2
+    prisma.evidenceRecord.findMany.mockResolvedValueOnce([]);
+    const freshPrompt = await service.generateReviewPrompt(USER_A, K_ID);
+    expect(freshPrompt.itemType).toBe('listening_comprehension');
+    if (freshPrompt.itemType === 'listening_comprehension') {
+      expect(freshPrompt.variantId).toBe('v2');
+    }
+  });
+
+  it('I9 AC8: rejects kind mismatch with 409 KNOWLEDGE_KIND_MISMATCH and consumes zero quota', async () => {
+    const { prisma, aiQuota, evaluator, sttClient, service } = createDeps();
+
+    // Expression item receiving listening_choice -> 409
+    prisma.knowledgeItem.findFirst.mockResolvedValueOnce({
+      id: K_ID,
+      userId: USER_A,
+      kind: KnowledgeKind.expression,
+      expression: 'Here is my passport.',
+      masteryState: KnowledgeMasteryState.assisted,
+      nextReviewAt: null,
+      user: { profile: { selfAssessedLevel: 'beginner' } },
+      lessonLinks: [],
+    });
+
+    await expect(
+      service.submitReviewAttempt(USER_A, K_ID, {
+        answerType: 'listening_choice',
+        variantId: 'v1',
+        selectedOptionId: 'a',
+        usedAssistance: false,
+        idempotencyKey: IDEM_1,
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    // Listening intent receiving transcribe -> 409
+    prisma.knowledgeItem.findFirst.mockResolvedValueOnce({
+      id: K_ID,
+      kind: KnowledgeKind.listening_intent,
+    });
+    await expect(
+      service.transcribeReviewAudio(USER_A, K_ID, {
+        buffer: Buffer.from('audio'),
+        originalname: 'test.m4a',
+        mimetype: 'audio/mp4',
+        size: 5,
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    // Listening intent receiving expression attempt -> 409
+    prisma.knowledgeItem.findFirst.mockResolvedValueOnce({
+      id: K_ID,
+      userId: USER_A,
+      kind: KnowledgeKind.listening_intent,
+      expression: 'Do you want full coverage?',
+      masteryState: KnowledgeMasteryState.exposed,
+      nextReviewAt: null,
+      user: { profile: { selfAssessedLevel: 'beginner' } },
+      lessonLinks: [],
+    });
+    await expect(
+      service.submitReviewAttempt(USER_A, K_ID, {
+        itemType: 'speaking_recall',
+        promptZh: '测试提示',
+        referenceAnswerEn: 'Basic is fine.',
+        userAnswer: 'Basic is fine.',
+        assistanceLevel: 'none',
+        idempotencyKey: IDEM_1,
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    expect(aiQuota.assertAndConsume).not.toHaveBeenCalled();
+    expect(evaluator.evaluate).not.toHaveBeenCalled();
+    expect(sttClient.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('I9 listening review attempt grades deterministically, writes review evidence without ErrorRecord or AI calls', async () => {
+    const { prisma, aiQuota, evaluator, masteryDerivation, service } = createDeps();
+    const now = new Date('2026-12-10T08:00:00.000Z');
+    const listeningJson = {
+      variants: [
+        { id: 'v1', text: 'Do you want full coverage?', style: 'standard' },
+        { id: 'v2', text: 'Want full protection?', style: 'casual' },
+      ],
+      options: [
+        { id: 'a', textZh: '询问是否购买全险' },
+        { id: 'b', textZh: '询问是否满油还车' },
+        { id: 'c', textZh: '询问是否需要导航' },
+        { id: 'd', textZh: '询问是否需要加座' },
+      ],
+      correctOptionId: 'a',
+      suggestedResponses: [{ en: 'Basic is fine.', zh: '基础险就好。' }],
+    };
+
+    prisma.knowledgeItem.findFirst.mockResolvedValueOnce({
+      id: K_ID,
+      userId: USER_A,
+      kind: KnowledgeKind.listening_intent,
+      meaningZh: '询问是否购买全险',
+      usageNote: '按需选择',
+      listeningJson,
+      masteryState: KnowledgeMasteryState.independent,
+      nextReviewAt: now,
+      user: { profile: { selfAssessedLevel: 'beginner' } },
+      lessonLinks: [],
+    });
+    prisma.evidenceRecord.findUnique.mockResolvedValueOnce(null);
+    prisma.evidenceRecord.create.mockResolvedValueOnce({
+      id: 'ev-listen-rev-1',
+      outcome: EvidenceOutcome.pass,
+      assistanceLevel: AssistanceLevel.none,
+      userAnswer: '询问是否购买全险',
+      createdAt: now,
+    });
+    prisma.evidenceRecord.update.mockResolvedValueOnce({});
+    masteryDerivation.recomputeKnowledgeItem.mockResolvedValueOnce({
+      previousMasteryState: KnowledgeMasteryState.independent,
+      newMasteryState: KnowledgeMasteryState.retained,
+      nextReviewAt: new Date('2026-12-17T08:00:00.000Z'),
+    });
+
+    const result = await service.submitReviewAttempt(USER_A, K_ID, {
+      answerType: 'listening_choice',
+      variantId: 'v2',
+      selectedOptionId: 'a',
+      usedAssistance: false,
+      idempotencyKey: IDEM_1,
+    });
+
+    expect(result.outcome).toBe(EvidenceOutcome.pass);
+    expect(result.correctOptionId).toBe('a');
+    expect(result.newMasteryState).toBe(KnowledgeMasteryState.retained);
+    expect(result.variants).toHaveLength(2);
+    expect(aiQuota.assertAndConsume).not.toHaveBeenCalled();
+    expect(evaluator.evaluate).not.toHaveBeenCalled();
+    expect(prisma.errorRecord.create).not.toHaveBeenCalled();
   });
 });

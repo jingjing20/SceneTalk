@@ -11,16 +11,19 @@ import {
   ConversationSessionStatus,
   ConversationSpeaker,
   EvidenceOutcome,
+  KnowledgeKind,
   LessonMaterialStatus,
 } from '@prisma/client';
 import { z } from 'zod';
 import { AiInvalidOutputError, AiTimeoutError } from '../../ai/ai-errors';
 import {
   ConversationExpressionContext,
+  ConversationListeningIntentContext,
   ScenarioExamTaskContext,
 } from '../../ai/conversation.prompt';
 import { NextTurnAssist } from '../../ai/conversation.schema';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { parseStoredListeningJson } from '../learning/listening.types';
 import {
   SCENARIO_EXAM_MAX_TURNS,
   SCENARIO_EXAM_MIN_TURNS,
@@ -157,10 +160,16 @@ export function buildScenarioTasks(
   }));
 }
 
+function isExpressionKnowledgeItem(item: { kind?: KnowledgeKind }): boolean {
+  return (item.kind ?? KnowledgeKind.expression) === KnowledgeKind.expression;
+}
+
 export function extractLessonExpressions(
   lesson: MaterialLessonLike,
 ): ConversationExpressionContext[] {
-  const materialLinks = lesson.materials?.[0]?.knowledgeLinks ?? [];
+  const materialLinks = (lesson.materials?.[0]?.knowledgeLinks ?? []).filter(
+    (link) => isExpressionKnowledgeItem(link.knowledgeItem),
+  );
   if (materialLinks.length > 0) {
     return materialLinks.map((link) => ({
       id: link.knowledgeItem.id,
@@ -182,6 +191,53 @@ export function extractLessonExpressions(
   }
 
   return [];
+}
+
+export function extractLessonListeningIntents(
+  lesson: MaterialLessonLike,
+  maxVariantsPerIntent?: number,
+): ConversationListeningIntentContext[] {
+  const links = lesson.materials?.[0]?.knowledgeLinks ?? [];
+  const intents: ConversationListeningIntentContext[] = [];
+  for (const link of links) {
+    if (link.knowledgeItem.kind !== KnowledgeKind.listening_intent) {
+      continue;
+    }
+    const listening = parseStoredListeningJson(link.knowledgeItem.listeningJson);
+    const variantTexts = listening
+      ? listening.variants.map((v) => v.text)
+      : [link.knowledgeItem.expression];
+    const limited =
+      maxVariantsPerIntent !== undefined
+        ? variantTexts.slice(0, maxVariantsPerIntent)
+        : variantTexts;
+    intents.push({
+      meaningZh: link.knowledgeItem.meaningZh,
+      variants: limited,
+    });
+  }
+  return intents;
+}
+
+export function extractScenarioListeningIntents(
+  lessons: MaterialLessonLike[],
+  maxVariantsPerIntent = 2,
+): ConversationListeningIntentContext[] {
+  const seen = new Set<string>();
+  const intents: ConversationListeningIntentContext[] = [];
+  for (const lesson of lessons) {
+    for (const intent of extractLessonListeningIntents(
+      lesson,
+      maxVariantsPerIntent,
+    )) {
+      const key = `${intent.meaningZh}::${intent.variants[0] ?? ''}`.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        intents.push(intent);
+      }
+    }
+  }
+  return intents;
 }
 
 export function extractScenarioExpressions(
@@ -210,6 +266,9 @@ export function extractScenarioKnowledgeItems(
   for (const lesson of lessons) {
     const links = lesson.materials?.[0]?.knowledgeLinks ?? [];
     for (const link of links) {
+      if (!isExpressionKnowledgeItem(link.knowledgeItem)) {
+        continue;
+      }
       if (!seen.has(link.knowledgeItem.id)) {
         seen.add(link.knowledgeItem.id);
         items.push({
@@ -261,6 +320,7 @@ export function buildSessionPromptContext(session: {
         .map((t, i) => `${i + 1}. ${t.successCriteria}`)
         .join('；'),
       expressions: extractScenarioExpressions(lessons),
+      listeningIntents: extractScenarioListeningIntents(lessons, 2),
       knowledgeItems,
       scenarioTasks,
     };
@@ -268,11 +328,13 @@ export function buildSessionPromptContext(session: {
 
   const lesson = session.lesson!;
   const knowledgeItems =
-    lesson.materials?.[0]?.knowledgeLinks.map((link) => ({
-      id: link.knowledgeItem.id,
-      expression: link.knowledgeItem.expression,
-      meaningZh: link.knowledgeItem.meaningZh,
-    })) ?? [];
+    lesson.materials?.[0]?.knowledgeLinks
+      .filter((link) => isExpressionKnowledgeItem(link.knowledgeItem))
+      .map((link) => ({
+        id: link.knowledgeItem.id,
+        expression: link.knowledgeItem.expression,
+        meaningZh: link.knowledgeItem.meaningZh,
+      })) ?? [];
 
   return {
     selfAssessedLevel:
@@ -282,6 +344,7 @@ export function buildSessionPromptContext(session: {
     goalDescription: session.communicationTask?.goalDescription ?? '',
     successCriteria: session.communicationTask?.successCriteria ?? '',
     expressions: extractLessonExpressions(lesson),
+    listeningIntents: extractLessonListeningIntents(lesson),
     knowledgeItems,
     scenarioTasks: undefined,
   };

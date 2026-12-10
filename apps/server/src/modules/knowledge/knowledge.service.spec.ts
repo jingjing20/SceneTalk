@@ -4,6 +4,7 @@ import {
   ErrorCategory,
   EvidenceOutcome,
   EvidenceSourceType,
+  KnowledgeKind,
   KnowledgeMasteryState,
   KnowledgeUsageSlot,
 } from '@prisma/client';
@@ -422,5 +423,85 @@ describe('KnowledgeService (I8)', () => {
       knowledgeMasteryState: null,
       sourceLessonTitle: null,
     });
+  });
+
+  it('I9: filters items by kind and returns variants/suggestedResponses without options on listening_intent detail', async () => {
+    const { prisma, service } = createDeps();
+    prisma.knowledgeItem.groupBy.mockResolvedValueOnce([
+      { masteryState: KnowledgeMasteryState.independent, _count: { _all: 2 } },
+    ]);
+    prisma.errorRecord.count.mockResolvedValueOnce(0);
+    prisma.scenario.findMany.mockResolvedValueOnce([]);
+    prisma.knowledgeItem.count.mockResolvedValueOnce(1);
+    prisma.knowledgeItem.findMany.mockResolvedValueOnce([
+      {
+        id: ITEM_1,
+        kind: KnowledgeKind.listening_intent,
+        expression: 'Do you want full coverage?',
+        meaningZh: '询问是否购买全险',
+        usageSlot: KnowledgeUsageSlot.sentence,
+        usageNote: '按需选择基础险或全险',
+        exampleEn: 'Basic coverage is fine, thanks.',
+        exampleZh: '基础险就好，谢谢。',
+        masteryState: KnowledgeMasteryState.independent,
+        lastReviewedAt: null,
+        nextReviewAt: null,
+        lessonLinks: [],
+        _count: { evidenceRecords: 1, errorRecords: 0 },
+      },
+    ]);
+
+    const listRes = await service.listItems(USER_A, {
+      kind: 'listening_intent',
+    });
+    expect(prisma.knowledgeItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: USER_A,
+          kind: KnowledgeKind.listening_intent,
+        }),
+      }),
+    );
+    expect(listRes.items[0]?.kind).toBe(KnowledgeKind.listening_intent);
+
+    prisma.knowledgeItem.findFirst.mockResolvedValueOnce({
+      id: ITEM_1,
+      kind: KnowledgeKind.listening_intent,
+      expression: 'Do you want full coverage?',
+      meaningZh: '询问是否购买全险',
+      usageSlot: KnowledgeUsageSlot.sentence,
+      usageNote: '按需选择基础险或全险',
+      exampleEn: 'Basic coverage is fine, thanks.',
+      exampleZh: '基础险就好，谢谢。',
+      listeningJson: {
+        variants: [
+          { id: 'v1', text: 'Do you want full coverage?', style: 'standard' },
+          { id: 'v2', text: 'Want full protection?', style: 'casual' },
+        ],
+        options: [
+          { id: 'a', textZh: '询问是否购买全险' },
+          { id: 'b', textZh: '询问是否满油还车' },
+          { id: 'c', textZh: '询问是否需要儿童座椅' },
+          { id: 'd', textZh: '询问是否添加额外驾驶人' },
+        ],
+        correctOptionId: 'a',
+        suggestedResponses: [
+          { en: 'Basic coverage is fine, thanks.', zh: '基础险就好，谢谢。' },
+        ],
+      },
+      masteryState: KnowledgeMasteryState.independent,
+      lastReviewedAt: null,
+      nextReviewAt: null,
+      lessonLinks: [],
+      evidenceRecords: [],
+      errorRecords: [],
+    });
+
+    const detail = await service.getItemDetail(USER_A, ITEM_1);
+    expect(detail.kind).toBe(KnowledgeKind.listening_intent);
+    expect(detail.variants).toHaveLength(2);
+    expect(detail.suggestedResponses).toHaveLength(1);
+    expect('options' in detail).toBe(false);
+    expect('correctOptionId' in detail).toBe(false);
   });
 });

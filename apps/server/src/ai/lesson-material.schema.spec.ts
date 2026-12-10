@@ -1,24 +1,17 @@
 import {
+  computeContentWordOverlapRatio,
   normalizeExpressionText,
   parseAndValidateLessonMaterial,
 } from './lesson-material.schema';
 
 const VALID_MATERIAL = {
-  lessonOverview: '本课聚焦海外餐厅进店入座、询问等位、点水与争取看菜单时间的完整高频表达。',
+  lessonOverview:
+    '本课聚焦海外餐厅进店入座、询问等位、听懂迎宾常见说法与争取看菜单时间的完整表达。',
   groups: [
     {
       title: '进店入座与等位确认',
       sortOrder: 1,
       expressions: [
-        {
-          role: 'listening',
-          usageSlot: 'sentence',
-          english: 'How many in your party?',
-          meaningZh: '请问几位用餐？',
-          usageNote: '餐厅迎宾最常问的一句话，party 这里指同行人数，不是派对。',
-          exampleEn: 'Welcome in! How many in your party?',
-          exampleZh: '欢迎光临！请问几位？',
-        },
         {
           role: 'speaking',
           usageSlot: 'phrase',
@@ -29,13 +22,13 @@ const VALID_MATERIAL = {
           exampleZh: '你好，请给我一张两人桌。',
         },
         {
-          role: 'listening',
+          role: 'speaking',
           usageSlot: 'sentence',
-          english: 'Do you have a reservation?',
-          meaningZh: '请问您有预约吗？',
-          usageNote: '热门餐厅进门常问，没预约可直接回答 No, we do not.',
-          exampleEn: 'Good evening! Do you have a reservation with us?',
-          exampleZh: '晚上好！请问您有在我们这儿预约吗？',
+          english: 'We do not have a reservation.',
+          meaningZh: '我们没有预约。',
+          usageNote: '进门被问及预约时最自然直接的回应。',
+          exampleEn: 'Hi, we do not have a reservation tonight.',
+          exampleZh: '你好，我们今晚没有预约。',
         },
         {
           role: 'speaking',
@@ -49,18 +42,9 @@ const VALID_MATERIAL = {
       ],
     },
     {
-      title: '带位落座与选位偏好',
+      title: '选座与菜单沟通',
       sortOrder: 2,
       expressions: [
-        {
-          role: 'listening',
-          usageSlot: 'sentence',
-          english: 'Right this way, please.',
-          meaningZh: '请这边走。',
-          usageNote: '服务员带位时的惯用语，直接跟上即可。',
-          exampleEn: 'We have a booth ready. Right this way, please.',
-          exampleZh: '我们有卡座准备好了，请这边走。',
-        },
         {
           role: 'speaking',
           usageSlot: 'sentence',
@@ -79,21 +63,6 @@ const VALID_MATERIAL = {
           exampleEn: 'Excuse me, could we see the menu, please?',
           exampleZh: '不好意思，可以给我们看看菜单吗？',
         },
-      ],
-    },
-    {
-      title: '饮品与争取看菜单时间',
-      sortOrder: 3,
-      expressions: [
-        {
-          role: 'listening',
-          usageSlot: 'sentence',
-          english: 'Can I start you off with something to drink?',
-          meaningZh: '先来点喝的吗？',
-          usageNote: '欧美餐厅点主菜前几乎必问。',
-          exampleEn: 'Can I start you off with something to drink while you look?',
-          exampleZh: '你们看菜单的时候先来点喝的吗？',
-        },
         {
           role: 'speaking',
           usageSlot: 'phrase',
@@ -109,9 +78,51 @@ const VALID_MATERIAL = {
           english: 'Could we have a few more minutes to look at the menu?',
           meaningZh: '我们可以再看几分钟菜单吗？',
           usageNote: '注意用 look at the menu，不要中式直译成 watch menu。',
-          exampleEn: 'Sorry, could we have a few more minutes to look at the menu?',
+          exampleEn:
+            'Sorry, could we have a few more minutes to look at the menu?',
           exampleZh: '不好意思，我们可以再看几分钟菜单吗？',
         },
+      ],
+    },
+  ],
+  listeningIntents: [
+    {
+      meaningZh: '询问你们一共几位用餐',
+      usageNote: '直接报出人数即可，例如 Just two of us.',
+      variants: [
+        { text: 'How many in your party?', style: 'standard' },
+        { text: 'Just the two of you tonight?', style: 'casual' },
+        { text: 'How many guests will be dining together?', style: 'paraphrase' },
+      ],
+      distractorsZh: ['询问你有没有提前预约', '询问你要坐室内还是室外', '询问是否现在就可以点菜'],
+      suggestedResponses: [
+        { en: 'Just two of us, please.', zh: '就我们两位，谢谢。' },
+      ],
+    },
+    {
+      meaningZh: '询问是否先点一些饮品',
+      usageNote: '可以先要免费直饮水，或直接点饮料。',
+      variants: [
+        { text: 'Can I start you off with something to drink?', style: 'standard' },
+        { text: 'Anything to sip on while you look?', style: 'casual' },
+        { text: 'Would you care for any beverages first?', style: 'paraphrase' },
+      ],
+      distractorsZh: ['询问有没有食物过敏', '询问要不要加点开胃菜', '询问是否需要现在结账'],
+      suggestedResponses: [
+        { en: 'Just tap water for now, please.', zh: '先来两杯普通饮用水就好。' },
+      ],
+    },
+    {
+      meaningZh: '告知现在需要排队等位',
+      usageNote: '可以接着问大概要等多久，或者留下名字等叫号。',
+      variants: [
+        { text: 'There is a short wait for a table right now.', style: 'standard' },
+        { text: 'We are packed at the moment, give us about fifteen minutes.', style: 'casual' },
+        { text: 'All seats are occupied currently, so seating takes a little while.', style: 'paraphrase' },
+      ],
+      distractorsZh: ['告知今天餐厅已经打烊', '告知窗边座位已经为您留好', '告知需要提前支付定金'],
+      suggestedResponses: [
+        { en: 'That is fine, how long is the wait?', zh: '没关系，大概要等多久？' },
       ],
     },
   ],
@@ -127,8 +138,8 @@ const VALID_MATERIAL = {
       {
         speaker: 'You',
         isLearner: true,
-        english: 'No, we do not. A table for two, please. How long is the wait?',
-        chinese: '没有预约。请给我一张两人桌，大概需要等多久？',
+        english: 'No, we do not have a reservation. A table for two, please.',
+        chinese: '没有预约。请给我一张两人桌。',
       },
       {
         speaker: 'Host',
@@ -182,55 +193,124 @@ const VALID_MATERIAL = {
   },
 };
 
-describe('parseAndValidateLessonMaterial', () => {
-  it('normalizes expression text consistently', () => {
+describe('parseAndValidateLessonMaterial (I9)', () => {
+  it('normalizes expression text and computes content-word overlap ratio', () => {
     expect(normalizeExpressionText('  A   Table  For TWO, please. ')).toBe(
       'a table for two, please.',
     );
+    expect(
+      computeContentWordOverlapRatio(
+        'Do you want full coverage or basic?',
+        'Would you prefer comprehensive protection or minimal insurance?',
+      ),
+    ).toBeLessThan(0.5);
+    expect(
+      computeContentWordOverlapRatio(
+        'Do you want full coverage or basic?',
+        'Do you want full coverage?',
+      ),
+    ).toBeGreaterThanOrEqual(0.5);
   });
 
-  it('accepts valid 10-expression 10-turn material wrapped in json fence', () => {
+  it('accepts valid I9 material with 7-10 speaking expressions and 3-5 listeningIntents wrapped in json fence', () => {
     const raw = `\`\`\`json\n${JSON.stringify(VALID_MATERIAL)}\n\`\`\``;
     const result = parseAndValidateLessonMaterial(raw);
     expect(result.ok).toBe(true);
-    expect(result.data?.groups).toHaveLength(3);
+    expect(result.data?.groups).toHaveLength(2);
+    expect(result.data?.listeningIntents).toHaveLength(3);
     expect(result.data?.dialogue.turns).toHaveLength(10);
   });
 
-  it('rejects material with fewer than 10 expressions', () => {
-    const invalid = {
+  it('rejects material with fewer than 7 speaking expressions or non-speaking role', () => {
+    const tooFew = {
       ...VALID_MATERIAL,
-      groups: [VALID_MATERIAL.groups[0]!, VALID_MATERIAL.groups[1]!],
+      groups: [
+        VALID_MATERIAL.groups[0]!,
+        {
+          ...VALID_MATERIAL.groups[1]!,
+          expressions: VALID_MATERIAL.groups[1]!.expressions.slice(0, 2),
+        },
+      ],
     };
-    const result = parseAndValidateLessonMaterial(JSON.stringify(invalid));
-    expect(result.ok).toBe(false);
-    expect(result.errorSummary).toContain('10-14');
+    const res1 = parseAndValidateLessonMaterial(JSON.stringify(tooFew));
+    expect(res1.ok).toBe(false);
+    expect(res1.errorSummary).toContain('7-10');
+
+    const wrongRole = {
+      ...VALID_MATERIAL,
+      groups: [
+        {
+          ...VALID_MATERIAL.groups[0]!,
+          expressions: [
+            { ...VALID_MATERIAL.groups[0]!.expressions[0]!, role: 'listening' },
+            ...VALID_MATERIAL.groups[0]!.expressions.slice(1),
+          ],
+        },
+        VALID_MATERIAL.groups[1]!,
+      ],
+    };
+    const res2 = parseAndValidateLessonMaterial(JSON.stringify(wrongRole));
+    expect(res2.ok).toBe(false);
   });
 
-  it('rejects material with fewer than 3 listening expressions', () => {
-    const invalid = {
+  it('rejects listening intent missing casual variant, duplicate distractor, or high paraphrase overlap', () => {
+    const missingCasual = {
       ...VALID_MATERIAL,
-      groups: VALID_MATERIAL.groups.map((g) => ({
-        ...g,
-        expressions: g.expressions.map((e) => ({ ...e, role: 'speaking' })),
-      })),
+      listeningIntents: [
+        {
+          ...VALID_MATERIAL.listeningIntents[0]!,
+          variants: [
+            { text: 'How many in your party?', style: 'standard' },
+            { text: 'How many guests will be dining together?', style: 'paraphrase' },
+            { text: 'What is the size of your dining group?', style: 'paraphrase' },
+          ],
+        },
+        VALID_MATERIAL.listeningIntents[1]!,
+        VALID_MATERIAL.listeningIntents[2]!,
+      ],
     };
-    const result = parseAndValidateLessonMaterial(JSON.stringify(invalid));
-    expect(result.ok).toBe(false);
-    expect(result.errorSummary).toContain('at least 3 listening');
-  });
+    expect(
+      parseAndValidateLessonMaterial(JSON.stringify(missingCasual)).errorSummary,
+    ).toContain('casual');
 
-  it('rejects material with fewer than 10 dialogue turns', () => {
-    const invalid = {
+    const dupDistractor = {
       ...VALID_MATERIAL,
-      dialogue: {
-        ...VALID_MATERIAL.dialogue,
-        turns: VALID_MATERIAL.dialogue.turns.slice(0, 6),
-      },
+      listeningIntents: [
+        {
+          ...VALID_MATERIAL.listeningIntents[0]!,
+          distractorsZh: [
+            '询问你们一共几位用餐',
+            '询问你要坐室内还是室外',
+            '询问是否现在就可以点菜',
+          ],
+        },
+        VALID_MATERIAL.listeningIntents[1]!,
+        VALID_MATERIAL.listeningIntents[2]!,
+      ],
     };
-    const result = parseAndValidateLessonMaterial(JSON.stringify(invalid));
-    expect(result.ok).toBe(false);
-    expect(result.errorSummary).toContain('dialogue.turns');
+    expect(
+      parseAndValidateLessonMaterial(JSON.stringify(dupDistractor)).errorSummary,
+    ).toContain('meaningZh');
+
+    const highOverlapParaphrase = {
+      ...VALID_MATERIAL,
+      listeningIntents: [
+        {
+          ...VALID_MATERIAL.listeningIntents[0]!,
+          variants: [
+            { text: 'Do you want full coverage or basic?', style: 'standard' },
+            { text: 'Full coverage or basic?', style: 'casual' },
+            { text: 'Would you want full coverage or basic?', style: 'paraphrase' },
+          ],
+        },
+        VALID_MATERIAL.listeningIntents[1]!,
+        VALID_MATERIAL.listeningIntents[2]!,
+      ],
+    };
+    expect(
+      parseAndValidateLessonMaterial(JSON.stringify(highOverlapParaphrase))
+        .errorSummary,
+    ).toContain('overlap < 50%');
   });
 
   it('rejects duplicate normalized expression + usageSlot in same generation', () => {
@@ -240,15 +320,14 @@ describe('parseAndValidateLessonMaterial', () => {
         VALID_MATERIAL.groups[0]!.expressions[0]!,
         {
           ...VALID_MATERIAL.groups[0]!.expressions[0]!,
-          english: '  how many in your party? ',
+          english: '  a table for two, please. ',
         },
         VALID_MATERIAL.groups[0]!.expressions[2]!,
-        VALID_MATERIAL.groups[0]!.expressions[3]!,
       ],
     };
     const invalid = {
       ...VALID_MATERIAL,
-      groups: [dupGroup, VALID_MATERIAL.groups[1]!, VALID_MATERIAL.groups[2]!],
+      groups: [dupGroup, VALID_MATERIAL.groups[1]!],
     };
     const result = parseAndValidateLessonMaterial(JSON.stringify(invalid));
     expect(result.ok).toBe(false);

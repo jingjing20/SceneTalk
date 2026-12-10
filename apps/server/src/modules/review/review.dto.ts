@@ -14,4 +14,19 @@ export const submitReviewAttemptSchema = z.object({
   idempotencyKey: z.string().uuid('idempotencyKey must be a valid UUID'),
 });
 
+export const submitListeningReviewAttemptSchema = z.object({
+  answerType: z.literal('listening_choice'),
+  variantId: z.string().trim().min(1, 'variantId is required').max(16),
+  selectedOptionId: z.enum(['a', 'b', 'c', 'd']),
+  usedAssistance: z.boolean(),
+  idempotencyKey: z
+    .string()
+    .trim()
+    .min(8, 'idempotencyKey must be at least 8 characters')
+    .max(128, 'idempotencyKey must be at most 128 characters'),
+});
+
 export type SubmitReviewAttemptDto = z.infer<typeof submitReviewAttemptSchema>;
+export type SubmitListeningReviewAttemptDto = z.infer<
+  typeof submitListeningReviewAttemptSchema
+>;

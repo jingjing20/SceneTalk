@@ -6,6 +6,11 @@ export interface ConversationExpressionContext {
   meaningZh: string;
 }
 
+export interface ConversationListeningIntentContext {
+  meaningZh: string;
+  variants: string[];
+}
+
 export interface ScenarioExamTaskContext {
   lessonId: string;
   title: string;
@@ -22,6 +27,7 @@ export interface ConversationOpeningPromptInput {
   goalDescription: string;
   successCriteria: string;
   expressions: ConversationExpressionContext[];
+  listeningIntents?: ConversationListeningIntentContext[];
   scenarioTasks?: ScenarioExamTaskContext[];
 }
 
@@ -39,6 +45,7 @@ export interface ConversationReplyPromptInput {
   goalDescription: string;
   successCriteria: string;
   expressions: ConversationExpressionContext[];
+  listeningIntents?: ConversationListeningIntentContext[];
   scenarioTasks?: ScenarioExamTaskContext[];
   history: ConversationTurnContext[];
   latestUserUtterance: string;
@@ -76,11 +83,12 @@ Rules:
 1. Output strictly valid JSON matching the requested schema. No markdown fences or extra commentary.
 2. Stay concise and natural: openingLineEn should be 1-2 spoken English sentences suitable for the learner's level.
 3. In exam modes (lesson_exam or scenario_exam), stay strictly realistic as the counterpart without giving language tips or hints inside openingLineEn. In scenario_exam, start naturally at Stage 1 of the scenario.
-4. Provide nextTurnAssist tailored to how the learner should naturally respond next:
+4. Authentic Listening Variety: NEVER copy verbatim any lesson dialogue line or any listed Partner Listening Intent variant. Always express the same intent in fresh, natural spoken words of your own.
+5. Provide nextTurnAssist tailored to how the learner should naturally respond next:
    - hintKeywords: 2-4 short English keywords/phrases
    - hintPattern: a short sentence frame (e.g. "I'm here for ..., and I'll stay ...") that does NOT copy fullReferenceEn verbatim
    - fullReferenceEn: one natural complete spoken English response for the learner
-5. Never include emojis.`;
+6. Never include emojis.`;
 
 export const CONVERSATION_REPLY_SYSTEM_PROMPT = `You are a realistic English roleplay partner inside SceneTalk.
 Continue the spoken conversation naturally in character so the learner can accomplish the communication task within the turn limit.
@@ -91,8 +99,11 @@ Security & Integrity Rules:
 3. Stay in character: do NOT give grammar lectures or Chinese explanations inside replyEn. Keep replyEn concise (1-3 spoken English sentences) and match the learner's English level.
 4. In lesson_exam mode: act as a realistic counterpart and naturally ask follow-up questions to test every requirement in Success Criteria before wrapping up.
 5. In scenario_exam mode: smoothly guide the conversation through ALL listed Scenario Stages in natural order within the turn budget (e.g., once Stage 1 is addressed, transition realistically to Stage 2, and so on). Only set taskGoalReached = true and shouldWrapUp = true once ALL stages have been covered or when approaching maxTurns.
-6. Always provide a helpful nextTurnAssist (hintKeywords, hintPattern, fullReferenceEn) for the learner's next reply (if wrapping up, provide a natural polite closing response).
-7. Output strictly valid JSON only. Never include emojis.`;
+6. Authentic Listening Challenge:
+   - NEVER copy verbatim any lesson sample dialogue line or any listed Partner Listening Intent variant. Always paraphrase naturally in your own words.
+   - Across the conversation, introduce at least one realistic, in-scenario question or detail that is NOT directly covered by the lesson material (in practice mode, introduce it starting from learner turn 2 onward; in lesson_exam / scenario_exam modes, anytime).
+7. Always provide a helpful nextTurnAssist (hintKeywords, hintPattern, fullReferenceEn) for the learner's next reply (if wrapping up, provide a natural polite closing response).
+8. Output strictly valid JSON only. Never include emojis.`;
 
 export const CONVERSATION_EVAL_SYSTEM_PROMPT = `You are an objective, encouraging English communication evaluator inside SceneTalk.
 Evaluate one completed roleplay or exam conversation against the communication task(s).
@@ -126,6 +137,19 @@ function formatScenarioTasks(tasks?: ScenarioExamTaskContext[]): string {
     .join('\n');
 }
 
+function formatListeningIntents(
+  intents?: ConversationListeningIntentContext[],
+): string {
+  if (!intents || intents.length === 0) {
+    return '';
+  }
+  const lines = intents.map(
+    (intent, index) =>
+      `${index + 1}. ${intent.meaningZh} — Lesson phrasings (DO NOT copy verbatim, use your own words): ${intent.variants.join(' / ')}`,
+  );
+  return `\nPartner Listening Intents (paraphrase naturally, never repeat verbatim):\n${lines.join('\n')}`;
+}
+
 export function buildConversationOpeningUserPrompt(
   input: ConversationOpeningPromptInput,
 ): string {
@@ -144,6 +168,8 @@ export function buildConversationOpeningUserPrompt(
       ? `\nScenario Exam Stages (start naturally at Stage 1 and test all stages in sequence):\n${formatScenarioTasks(input.scenarioTasks)}`
       : '';
 
+  const listeningBlock = formatListeningIntents(input.listeningIntents);
+
   return `Session Mode: ${mode}
 Learner level: ${input.selfAssessedLevel}
 Scenario: ${input.scenarioTitle}
@@ -151,7 +177,7 @@ Lesson / Scope: ${input.lessonTitle} — ${input.lessonSummary}
 Communication Goal: ${input.goalDescription}
 Success Criteria: ${input.successCriteria}${stagesBlock}
 Target Expressions:
-${exprList}
+${exprList}${listeningBlock}
 
 Return JSON:
 {
@@ -185,6 +211,8 @@ export function buildConversationReplyUserPrompt(
       ? `\nScenario Exam Stages (smoothly cover ALL stages in natural order before wrapping up):\n${formatScenarioTasks(input.scenarioTasks)}`
       : '';
 
+  const listeningBlock = formatListeningIntents(input.listeningIntents);
+
   const historyLines = input.history
     .slice(-24)
     .map((turn) => {
@@ -204,7 +232,7 @@ Communication Goal: ${input.goalDescription}
 Success Criteria: ${input.successCriteria}${stagesBlock}
 Turn Progress: User turn ${input.nextUserTurnNumber} of ${input.maxTurns}
 Target Expressions (encourage naturally, never force verbatim):
-${exprList}
+${exprList}${listeningBlock}
 
 Conversation So Far:
 ${historyLines}

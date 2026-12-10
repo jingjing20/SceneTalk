@@ -12,6 +12,7 @@ import {
   ConversationSpeaker,
   EvidenceOutcome,
   EvidenceSourceType,
+  KnowledgeKind,
   LearningPathStatus,
   LessonProgressStatus,
 } from '@prisma/client';
@@ -1078,5 +1079,131 @@ describe('ConversationService (I4)', () => {
     expect(finished.evidenceId).toBe(EVIDENCE_ID);
     expect(finished.overallFeedback).toBe('表达清晰自然。');
     expect(prisma.evidenceRecord.create).not.toHaveBeenCalled();
+  });
+
+  it('I9 AC9: excludes listening_intent items from conversation target expressions and never writes evidence for listening_intent IDs in demonstratedKnowledgeItemIds', async () => {
+    const { prisma, coach, masteryDerivation, service } = createDeps();
+    const now = new Date('2026-12-10T08:00:00.000Z');
+    const exprId = '77777777-7777-4777-8777-777777777777';
+    const listeningIntentId = '88888888-8888-4888-8888-888888888888';
+
+    const sessionWithListening = makeSessionFixture({
+      turnCount: 1,
+      turns: [
+        ...makeSessionFixture().turns,
+        {
+          id: 'u-1',
+          sessionId: SESSION_ID,
+          turnIndex: 1,
+          speaker: ConversationSpeaker.user,
+          textEn: 'Basic coverage is fine, thanks.',
+          translationZh: null,
+          inputMode: 'text',
+          assistanceLevel: AssistanceLevel.none,
+          idempotencyKey: IDEM_1,
+          sttDurationMs: null,
+          coachHintJson: null,
+          createdAt: now,
+        },
+      ],
+      lesson: {
+        ...makeSessionFixture().lesson,
+        materials: [
+          {
+            knowledgeLinks: [
+              {
+                knowledgeItem: {
+                  id: exprId,
+                  kind: KnowledgeKind.expression,
+                  expression: 'Basic coverage is fine.',
+                  meaningZh: '基础险就好。',
+                  listeningJson: null,
+                },
+              },
+              {
+                knowledgeItem: {
+                  id: listeningIntentId,
+                  kind: KnowledgeKind.listening_intent,
+                  expression: 'Do you want full coverage?',
+                  meaningZh: '询问是否购买全险',
+                  listeningJson: {
+                    variants: [
+                      {
+                        id: 'v1',
+                        text: 'Do you want full coverage?',
+                        style: 'standard',
+                      },
+                      {
+                        id: 'v2',
+                        text: 'Want full protection?',
+                        style: 'casual',
+                      },
+                    ],
+                    options: [
+                      { id: 'a', textZh: '询问是否购买全险' },
+                      { id: 'b', textZh: '其他1' },
+                      { id: 'c', textZh: '其他2' },
+                      { id: 'd', textZh: '其他3' },
+                    ],
+                    correctOptionId: 'a',
+                    suggestedResponses: [
+                      { en: 'Basic coverage is fine.', zh: '基础险就好。' },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    prisma.conversationSession.findFirst.mockResolvedValueOnce(
+      sessionWithListening,
+    );
+    prisma.conversationSession.updateMany.mockResolvedValueOnce({ count: 1 });
+    prisma.conversationSession.update.mockResolvedValueOnce({});
+    prisma.evidenceRecord.create.mockResolvedValue({ id: EVIDENCE_ID });
+    coach.evaluateSession.mockResolvedValueOnce({
+      outcome: 'pass',
+      overallFeedback: '表达自然。',
+      strengths: ['回应清晰'],
+      checklist: [],
+      demonstratedKnowledgeItemIds: [exprId, listeningIntentId],
+      corrections: [],
+    });
+
+    const finished = await service.finishConversation(USER_A, SESSION_ID, {
+      idempotencyKey: IDEM_FINISH,
+    });
+
+    expect(coach.evaluateSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        knowledgeItems: [
+          {
+            id: exprId,
+            expression: 'Basic coverage is fine.',
+            meaningZh: '基础险就好。',
+          },
+        ],
+      }),
+    );
+
+    expect(finished.demonstratedKnowledgeItemIds).toEqual([exprId]);
+    const writtenItemIds = prisma.evidenceRecord.create.mock.calls
+      .map((call: any[]) => call[0]?.data?.knowledgeItemId)
+      .filter(Boolean);
+    expect(writtenItemIds).toEqual([exprId]);
+    expect(writtenItemIds).not.toContain(listeningIntentId);
+    expect(masteryDerivation.recomputeKnowledgeItem).toHaveBeenCalledWith(
+      expect.anything(),
+      USER_A,
+      exprId,
+    );
+    expect(masteryDerivation.recomputeKnowledgeItem).not.toHaveBeenCalledWith(
+      expect.anything(),
+      USER_A,
+      listeningIntentId,
+    );
   });
 });

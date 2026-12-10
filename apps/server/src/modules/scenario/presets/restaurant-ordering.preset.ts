@@ -27,30 +27,12 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
         successCriteria: '准确听懂迎宾与服务员关于预约、人数和饮品的提问，礼貌表达选座、点水与暂缓点菜的需求',
       },
       material: {
-        lessonOverview: '进餐厅的前三分钟最容易紧张。本课帮你掌握进门报人数、回应有没有预约、礼貌提出选座偏好，以及入座后先点水、请服务员稍后再来点主菜的 11 条高频听说表达。',
+        lessonOverview: '进餐厅的前三分钟最容易紧张。本课帮你掌握进门报人数、说明没有预约、礼貌提出选座偏好，以及点饮品、争取看菜单时间的高频表达，并听懂迎宾与服务员的常见询问。',
         groups: [
           {
             title: '进门报人数与等位询问',
             sortOrder: 1,
             expressions: [
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Do you have a reservation?',
-                meaningZh: '请问您有预约吗？',
-                usageNote: '热门餐厅进门第一句常问。没有预约直接说 No, we do not. 或 No reservation. 即可，不用紧张。',
-                exampleEn: 'Good evening! Do you have a reservation with us tonight?',
-                exampleZh: '晚上好！请问今晚您有在我们这里预约吗？',
-              },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'How many in your party?',
-                meaningZh: '请问一共几位用餐？',
-                usageNote: 'party 在餐厅语境里指“同行的一行人”，不是派对。听懂后直接报人数或用 A table for... 回答。',
-                exampleEn: 'Welcome in! How many in your party today?',
-                exampleZh: '欢迎光临！请问今天一共几位？',
-              },
               {
                 role: 'speaking',
                 usageSlot: 'phrase',
@@ -59,6 +41,15 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
                 usageNote: '最简洁地道的报人数方式，直接替换数字即可（one / three / four）。不需要说 I want a desk。',
                 exampleEn: 'Hi, no reservation—a table for two, please.',
                 exampleZh: '你好，没有预约，请给我一张两人桌。',
+              },
+              {
+                role: 'speaking',
+                usageSlot: 'sentence',
+                english: 'We do not have a reservation.',
+                meaningZh: '我们没有提前预约。',
+                usageNote: '迎宾问起有没有预约时直接说明即可，后面顺势接 A table for two, please. 会非常自然流畅。',
+                exampleEn: 'Hi there, we do not have a reservation. Is there a table for two?',
+                exampleZh: '你好，我们没有预约，请问现在有两人桌吗？',
               },
               {
                 role: 'speaking',
@@ -75,15 +66,6 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
             title: '带位入座与选座偏好',
             sortOrder: 2,
             expressions: [
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Right this way, please.',
-                meaningZh: '请这边走。',
-                usageNote: '服务员或迎宾带位时的固定口头禅，有时也说 Follow me, please.，直接跟着走就行。',
-                exampleEn: 'We have a nice booth ready. Right this way, please.',
-                exampleZh: '我们有个不错的卡座空出来了，请这边走。',
-              },
               {
                 role: 'speaking',
                 usageSlot: 'sentence',
@@ -109,24 +91,6 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
             sortOrder: 3,
             expressions: [
               {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Can I start you off with something to drink?',
-                meaningZh: '先来点喝的吗？',
-                usageNote: '欧美餐厅点菜前几乎必问。start you off 表示“先帮您安排开场的饮品或前菜”。',
-                exampleEn: 'Hi, I am Alex. Can I start you off with something to drink?',
-                exampleZh: '你好，我是 Alex。先给你们来点喝的吗？',
-              },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Still or sparkling water?',
-                meaningZh: '要普通水还是气泡水？',
-                usageNote: '欧洲和中高档西餐厅高频追问：still 是无气瓶装水，sparkling 是气泡水，两者通常收费。',
-                exampleEn: 'Sure, would you like still or sparkling water?',
-                exampleZh: '好的，请问您要无气水还是气泡水？',
-              },
-              {
                 role: 'speaking',
                 usageSlot: 'phrase',
                 english: 'Just tap water, please.',
@@ -137,6 +101,15 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
               },
               {
                 role: 'speaking',
+                usageSlot: 'pattern',
+                english: 'Could I get an iced tea, please?',
+                meaningZh: '我可以来一杯冰茶吗？',
+                usageNote: '点饮品最自然礼貌的句型之一，把 an iced tea 替换成 lemonade、sparkling water 或 coffee 即可通用。',
+                exampleEn: 'Could I get an iced tea with lemon, please?',
+                exampleZh: '我可以要一杯加柠檬的冰茶吗？',
+              },
+              {
+                role: 'speaking',
                 usageSlot: 'sentence',
                 english: 'Could we have a few more minutes to look at the menu?',
                 meaningZh: '我们可以再看几分钟菜单吗？',
@@ -144,6 +117,80 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
                 exampleEn: 'Sorry, we are still deciding. Could we have a few more minutes to look at the menu?',
                 exampleZh: '不好意思，我们还在选。可以再给我们几分钟看菜单吗？',
               },
+            ],
+          },
+        ],
+        listeningIntents: [
+          {
+            meaningZh: '询问您是否提前预约了座位',
+            usageNote: '热门餐厅进门常问。有预约就报姓名，没预约直接说 No reservation 再报人数，不用紧张。',
+            variants: [
+              { text: 'Do you have a reservation?', style: 'standard' },
+              { text: 'Got a reservation with us tonight?', style: 'casual' },
+              { text: 'Did you book a table ahead of time?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问你们一共几位用餐',
+              '询问是否愿意先等位',
+              '询问想坐室内还是室外',
+            ],
+            suggestedResponses: [
+              { en: 'Yes, under the name Lin.', zh: '有的，预约的名字是 Lin。' },
+              { en: 'No reservation—a table for two, please.', zh: '没有预约，请给我一张两人桌。' },
+            ],
+          },
+          {
+            meaningZh: '询问你们一共几位用餐',
+            usageNote: 'party 在餐厅语境指“同行的一行人”，不是派对。听懂后直接报人数或用 A table for... 回答。',
+            variants: [
+              { text: 'How many in your party?', style: 'standard' },
+              { text: 'Just the two of you today?', style: 'casual' },
+              { text: 'Table for how many people?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问是否已经提前预约',
+              '询问大概能等多久',
+              '询问现在是否开始点菜',
+            ],
+            suggestedResponses: [
+              { en: 'A table for two, please.', zh: '请给我一张两人桌。' },
+              { en: 'There are three of us.', zh: '我们一共三位。' },
+            ],
+          },
+          {
+            meaningZh: '示意您跟着去座位入座',
+            usageNote: '迎宾或服务员带位时的固定口头禅，直接跟着走即可；如果想换窗边座位可以顺势礼貌询问。',
+            variants: [
+              { text: 'Right this way, please.', style: 'standard' },
+              { text: 'Come on back with me.', style: 'casual' },
+              { text: 'Follow me to your table.', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '请您先在门口排队等位',
+              '请您先去前台核对预约信息',
+              '提醒您餐厅即将打烊',
+            ],
+            suggestedResponses: [
+              { en: 'Thank you so much.', zh: '非常感谢。' },
+              { en: 'Could we sit by the window if possible?', zh: '方便的话我们可以坐窗边吗？' },
+            ],
+          },
+          {
+            meaningZh: '询问是否先点一些饮品',
+            usageNote: '欧美餐厅点菜前几乎必问，start you off 指先安排开场饮品。不想花钱点饮料直接要 tap water 即可。',
+            variants: [
+              { text: 'Can I start you off with something to drink?', style: 'standard' },
+              { text: 'Anything to drink while you look over the menu?', style: 'casual' },
+              { text: 'Would you like water or beverages first?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问现在是否准备好点主菜',
+              '询问是否需要英文菜单',
+              '询问是否对食材有过敏',
+            ],
+            suggestedResponses: [
+              { en: 'Just tap water, please.', zh: '只要普通免费饮用水就好。' },
+              { en: 'Could I get an iced tea, please?', zh: '我可以来一杯冰茶吗？' },
             ],
           },
         ],
@@ -235,21 +282,12 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
         successCriteria: '能用自然句式点菜、听懂熟度或配菜选择提问，并准确说明不吃或过敏的食材',
       },
       material: {
-        lessonOverview: '菜单看不懂或怕踩雷时，会问推荐和配料比背完所有菜名更有用。本课覆盖询问招牌菜、地道点单句型、听懂牛排熟度/配菜追问，以及准确表达过敏和忌口的 11 条核心表达。',
+        lessonOverview: '菜单看不懂或怕踩雷时，会问推荐和配料比背完所有菜名更有用。本课覆盖询问招牌菜、地道点单句型、改配菜与表达过敏忌口的核心表达，并帮你听懂服务员关于熟度与配菜的追问。',
         groups: [
           {
             title: '询问招牌推荐与菜品内容',
             sortOrder: 1,
             expressions: [
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Are you ready to order?',
-                meaningZh: '您准备好点菜了吗？',
-                usageNote: '服务员回来准备记单时的经典开场问句，准备好了直接答 Yes, I think we are ready.',
-                exampleEn: 'Hi again! Are you ready to order, or do you have any questions?',
-                exampleZh: '又见面啦！准备好点菜了吗，还是有什么想问的？',
-              },
               {
                 role: 'speaking',
                 usageSlot: 'sentence',
@@ -280,7 +318,7 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
             ],
           },
           {
-            title: '正式点单与应对追问',
+            title: '正式点单与改换配菜',
             sortOrder: 2,
             expressions: [
               {
@@ -293,22 +331,13 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
                 exampleZh: '听起来不错——我要一份烤三文鱼，谢谢。',
               },
               {
-                role: 'listening',
+                role: 'speaking',
                 usageSlot: 'sentence',
-                english: 'How would you like your steak cooked?',
-                meaningZh: '您的牛排要几分熟？',
-                usageNote: '点牛排或汉堡常被问到。常见熟度：medium rare（三分/五分偏嫩）、medium（五分熟）、well done（全熟）。',
-                exampleEn: 'Great choice. How would you like your steak cooked?',
-                exampleZh: '选得真好。请问您的牛排要几分熟？',
-              },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'What would you like for your side?',
-                meaningZh: '配菜您想选什么？',
-                usageNote: '欧美主菜通常附带 1–2 个 side（配菜），常见有 fries（薯条）、mashed potatoes（土豆泥）、steamed vegetables（清蒸蔬菜）。',
-                exampleEn: 'That comes with one side. What would you like for your side?',
-                exampleZh: '这道菜附带一份配菜，您想选什么？',
+                english: 'Does this dish come with any sides?',
+                meaningZh: '这道菜附带配菜吗？',
+                usageNote: '欧美餐厅很多主菜自带配菜，提前问清楚可以避免点重复或分量太多。',
+                exampleEn: 'Does this steak come with any sides, or should we order them separately?',
+                exampleZh: '这份牛排附带配菜吗，还是需要单独点？',
               },
               {
                 role: 'speaking',
@@ -322,7 +351,7 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
             ],
           },
           {
-            title: '忌口、过敏与确认分享',
+            title: '忌口、过敏与结束点单',
             sortOrder: 3,
             expressions: [
               {
@@ -344,14 +373,88 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
                 exampleZh: '麻烦这份沙拉不要放洋葱，谢谢。',
               },
               {
-                role: 'listening',
+                role: 'speaking',
                 usageSlot: 'sentence',
-                english: 'Anything else I can get for you?',
-                meaningZh: '还需要再点些别的吗？',
-                usageNote: '点完主菜服务员的收尾确认。如果够了，直接说 That is all for now, thank you.（目前就这些，谢谢）。',
-                exampleEn: 'Sounds delicious. Anything else I can get for you tonight?',
-                exampleZh: '听起来都很美味。今晚还需要再加点别的吗？',
+                english: 'That is all for now, thank you.',
+                meaningZh: '目前先点这些，谢谢。',
+                usageNote: '点完所有菜、服务员问还需要别的时候，用这句话收尾既自然又礼貌。',
+                exampleEn: 'That is all for now, thank you! We might order dessert later.',
+                exampleZh: '目前就这些，谢谢！我们待会儿可能再点甜点。',
               },
+            ],
+          },
+        ],
+        listeningIntents: [
+          {
+            meaningZh: '询问您是否准备好点菜了',
+            usageNote: '服务员回来准备记单时的经典开场问句。想好了直接开始点菜；还没选好可以请对方多等几分钟。',
+            variants: [
+              { text: 'Are you ready to order?', style: 'standard' },
+              { text: 'Ready to put your order in?', style: 'casual' },
+              { text: 'Have you decided what you want to eat?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问您的牛排要几分熟',
+              '询问是否需要再加饮品',
+              '询问目前菜品味道如何',
+            ],
+            suggestedResponses: [
+              { en: 'Yes, I will have the grilled salmon, please.', zh: '准备好了，我要一份烤三文鱼，谢谢。' },
+              { en: 'Could we have a couple more minutes?', zh: '可以再给我们几分钟吗？' },
+            ],
+          },
+          {
+            meaningZh: '询问您的牛排需要几分熟',
+            usageNote: '点牛排或汉堡常被问到。常见熟度：medium rare（偏嫩三分/五分）、medium（五分熟）、well done（全熟）。',
+            variants: [
+              { text: 'How would you like your steak cooked?', style: 'standard' },
+              { text: 'How do you want your steak done?', style: 'casual' },
+              { text: 'What temperature do you prefer for the beef?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问牛排要搭配哪款酱汁',
+              '询问牛排想搭配什么配菜',
+              '询问是否对牛肉或海鲜过敏',
+            ],
+            suggestedResponses: [
+              { en: 'Medium, please.', zh: '五分熟，谢谢。' },
+              { en: 'Medium rare would be great.', zh: '偏嫩的三五分熟就好。' },
+            ],
+          },
+          {
+            meaningZh: '询问主菜搭配哪一款配菜',
+            usageNote: '欧美主菜常附带 1 到 2 份配菜，常见有 fries（薯条）、mashed potatoes（土豆泥）或 side salad（小沙拉）。',
+            variants: [
+              { text: 'What would you like for your side?', style: 'standard' },
+              { text: 'Which side are you thinking?', style: 'casual' },
+              { text: 'What accompaniment goes with your main dish?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问是否要把主菜分盘装',
+              '询问是否要额外加点前菜',
+              '询问酱汁是否需要分开放',
+            ],
+            suggestedResponses: [
+              { en: 'Mashed potatoes, please.', zh: '配菜我要土豆泥，谢谢。' },
+              { en: 'Could I swap the fries for a side salad?', zh: '我可以把薯条换成小沙拉吗？' },
+            ],
+          },
+          {
+            meaningZh: '确认是否还需要再加点别的',
+            usageNote: '点完主菜后的收尾确认。如果已经够了，直接说 That is all for now, thank you. 即可。',
+            variants: [
+              { text: 'Anything else I can get for you?', style: 'standard' },
+              { text: 'Need anything else for the table?', style: 'casual' },
+              { text: 'Would you care to add extra items tonight?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问现在是否需要直接买单',
+              '询问刚才上的菜是否合胃口',
+              '询问是否需要更换餐具',
+            ],
+            suggestedResponses: [
+              { en: 'That is all for now, thank you.', zh: '目前就这些，谢谢。' },
+              { en: 'Could we also share an order of fries?', zh: '我们可以再加一份薯条一起分吗？' },
             ],
           },
         ],
@@ -449,21 +552,12 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
         successCriteria: '避免生硬命令语气，使用礼貌委婉的表达解决问题并听懂服务员的致歉与补救方案',
       },
       material: {
-        lessonOverview: '真正容易卡壳的往往不是点菜，而是吃到一半需要纸巾、催一下还没上的菜，或者发现上错菜。本课提供 11 条既客气又管用的用餐中高频沟通表达。',
+        lessonOverview: '真正容易卡壳的往往不是点菜，而是吃到一半需要纸巾、催一下还没上的菜，或者发现上错菜。本课提供既客气又管用的用餐中高频口语表达，并帮你听懂服务员巡桌与致歉补救的说法。',
         groups: [
           {
             title: '回应巡桌与日常小需求',
             sortOrder: 1,
             expressions: [
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'How is everything tasting so far?',
-                meaningZh: '目前为止菜品口味还满意吗？',
-                usageNote: '上菜几分钟后服务员一定会来问一次。满意就答 Everything is great, thank you!，有问题正好借机说。',
-                exampleEn: 'Hi folks, how is everything tasting so far?',
-                exampleZh: '各位好，目前为止味道还合胃口吗？',
-              },
               {
                 role: 'speaking',
                 usageSlot: 'sentence',
@@ -494,7 +588,7 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
             ],
           },
           {
-            title: '礼貌催单与询问进度',
+            title: '礼貌催单与中途加菜',
             sortOrder: 2,
             expressions: [
               {
@@ -505,15 +599,6 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
                 usageNote: 'check on + 菜名 是最礼貌的“催单”说法，不会显得凶巴巴的，比 Why is my food so slow 好听太多。',
                 exampleEn: 'Excuse me, could you check on our pasta? We ordered it about twenty minutes ago.',
                 exampleZh: '不好意思，能帮我们问下意面吗？大概二十分钟前点的。',
-              },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Let me check with the kitchen right away.',
-                meaningZh: '我马上帮您去后厨确认一下。',
-                usageNote: '服务员承诺立刻核实进度，通常会很快回来告诉你还需几分钟。',
-                exampleEn: 'I am so sorry about the wait—let me check with the kitchen right away.',
-                exampleZh: '非常抱歉让您久等了，我马上去后厨帮您问一下。',
               },
               {
                 role: 'speaking',
@@ -549,23 +634,88 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
                 exampleZh: '不好意思打扰您，我刚才点的是不要洋葱的沙拉。',
               },
               {
-                role: 'listening',
+                role: 'speaking',
                 usageSlot: 'sentence',
-                english: 'My apologies—I will get a fresh one out for you right away.',
-                meaningZh: '非常抱歉，我马上给您换一份新做的。',
-                usageNote: 'a fresh one 表示重做一份新的，而不是随便把洋葱挑出来。',
-                exampleEn: 'Oh, my apologies—I will get a fresh one out for you right away.',
-                exampleZh: '哎呀非常抱歉，我马上给您重做一份端过来。',
+                english: 'Could you warm this up a little, please?',
+                meaningZh: '可以麻烦帮我稍微加热一下吗？',
+                usageNote: '端上来的汤或主菜偏凉时用 warm ... up 请求加热，比直接说 This is cold 更委婉体面。',
+                exampleEn: 'Excuse me, my soup is a bit cool—could you warm this up a little, please?',
+                exampleZh: '不好意思，我的汤有点凉了，可以麻烦稍微加热一下吗？',
               },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'We will take that off your bill.',
-                meaningZh: '这道菜我们给您免单（从账单里去掉）。',
-                usageNote: '出现明显失误或久等时，餐厅有时会主动免单，take ... off the bill 就是从账单扣除的意思。',
-                exampleEn: 'For the trouble, we will take the drinks off your bill.',
-                exampleZh: '为了弥补不便，饮品我们给您免单。',
-              },
+            ],
+          },
+        ],
+        listeningIntents: [
+          {
+            meaningZh: '询问目前菜品味道是否合胃口',
+            usageNote: '上菜几分钟后服务员常来巡桌询问。满意就夸一句 Everything is delicious；有问题正好借机温和提出。',
+            variants: [
+              { text: 'How is everything tasting so far?', style: 'standard' },
+              { text: 'Everything tasting good over here?', style: 'casual' },
+              { text: 'Are you enjoying your meal?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问是否已经吃完可以收盘子',
+              '询问是否需要现在结账',
+              '询问是否需要再加一份配菜',
+            ],
+            suggestedResponses: [
+              { en: 'Everything is delicious, thank you!', zh: '每道菜都很好吃，谢谢！' },
+              { en: 'The salmon is great, though my salad has onions in it.', zh: '三文鱼很棒，不过我的沙拉里放了洋葱。' },
+            ],
+          },
+          {
+            meaningZh: '表示马上去后厨帮您核实出餐进度',
+            usageNote: '催单后听到这句，说明服务员已立刻去跟后厨确认了，礼貌道谢并稍等即可。',
+            variants: [
+              { text: 'Let me check with the kitchen right away.', style: 'standard' },
+              { text: 'I will go ask the kitchen real quick.', style: 'casual' },
+              { text: 'I am going to confirm the status with our chef.', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '告知这道菜已经售罄无法制作',
+              '询问您是否愿意更换另一道菜',
+              '提醒您后厨已经停止接单',
+            ],
+            suggestedResponses: [
+              { en: 'Thank you so much, no rush.', zh: '非常感谢，不着急。' },
+              { en: 'We really appreciate it.', zh: '非常感谢您。' },
+            ],
+          },
+          {
+            meaningZh: '致歉并表示马上为您重做一份新的',
+            usageNote: 'a fresh one 指重新做一份，而不是随便把配料挑出来。听到后礼貌致谢即可。',
+            variants: [
+              { text: 'My apologies—I will get a fresh one out for you right away.', style: 'standard' },
+              { text: 'So sorry about that—let me bring you a fresh one.', style: 'casual' },
+              { text: 'Sorry for the mistake, the chef will remake your dish immediately.', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '表示只能把多余的配料挑出来',
+              '表示后厨太忙暂时无法更换',
+              '询问您是否想直接取消这道菜',
+            ],
+            suggestedResponses: [
+              { en: 'Thank you so much, we appreciate it.', zh: '非常感谢，麻烦您了。' },
+              { en: 'No worries at all, thanks for fixing it.', zh: '没关系的，谢谢您帮忙重做。' },
+            ],
+          },
+          {
+            meaningZh: '表示这道菜为您免单、不计入账单',
+            usageNote: 'take ... off your bill 是从账单扣除该项费用，出现明显失误或久等时餐厅常会主动补偿。',
+            variants: [
+              { text: 'We will take that off your bill.', style: 'standard' },
+              { text: 'That dish is on the house tonight.', style: 'casual' },
+              { text: 'We are not going to charge you for that item.', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '表示需要额外加收一份服务费',
+              '表示现在需要提前先结算这道菜',
+              '表示可以把账单分成两份支付',
+            ],
+            suggestedResponses: [
+              { en: 'That is very kind of you, thank you.', zh: '您太客气了，非常感谢。' },
+              { en: 'Thanks so much, we really appreciate that.', zh: '非常感谢，你们服务真周到。' },
             ],
           },
         ],
@@ -657,21 +807,12 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
         successCriteria: '准确表达打包、买单、分单或整单支付的需求，听懂关于支付方式与收据的常见提问',
       },
       material: {
-        lessonOverview: '吃不完想打包、朋友一起吃饭要 AA、分不清账单里含不含服务费，这些都是海外结账最高频的痛点。本课帮你一次搞定 11 条结账打包核心表达。',
+        lessonOverview: '吃不完想打包、朋友一起吃饭要 AA、分不清账单里含不含服务费，这些都是海外结账最高频的痛点。本课帮你一次搞定打包、要账单、分单刷卡与告别的高频表达，并听懂结账常见追问。',
         groups: [
           {
             title: '打包剩菜与谢绝甜点',
             sortOrder: 1,
             expressions: [
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Are you still working on that?',
-                meaningZh: '这道菜您还要继续吃吗？（能收走吗？）',
-                usageNote: '服务员看你快吃完时最地道的礼貌问法，千万别直译成“工作”。吃完了就说 I am all done, thanks.',
-                exampleEn: 'Are you still working on that plate, or can I clear it for you?',
-                exampleZh: '这盘您还要吃吗，还是我可以帮您收走了？',
-              },
               {
                 role: 'speaking',
                 usageSlot: 'sentence',
@@ -680,15 +821,6 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
                 usageNote: '北美常用 to-go box，英国/澳洲也常说 a takeaway box。直接指着剩菜说就很清楚。',
                 exampleEn: 'It was so good, I do not want to waste it. Could I get a to-go box for this?',
                 exampleZh: '太好吃了不想浪费，能给我个打包盒装起来吗？',
-              },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Would you like to see the dessert menu?',
-                meaningZh: '需要看一下甜点菜单吗？',
-                usageNote: '欧美餐厅收完主菜盘子常顺口推荐甜点或咖啡。不想点直接说 No thanks, we are full.',
-                exampleEn: 'Can I tempt you with coffee, or would you like to see the dessert menu?',
-                exampleZh: '需要来杯咖啡，或者看看甜点菜单吗？',
               },
               {
                 role: 'speaking',
@@ -715,13 +847,13 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
                 exampleZh: '您方便的时候，可以帮我们拿一下账单吗？',
               },
               {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Will this be together or separate?',
-                meaningZh: '请问是一起结还是分开结？',
-                usageNote: '多人聚餐服务员常问。一起结答 All together, please.；分开结答 Separate, please.',
-                exampleEn: 'Sure thing. Will this be together or separate tonight?',
-                exampleZh: '好的。请问今晚是一起结账还是分开结？',
+                role: 'speaking',
+                usageSlot: 'phrase',
+                english: 'All together on one check, please.',
+                meaningZh: '请合并在一张账单上一起结。',
+                usageNote: '服务员问一起结还是分开结时，如果要一个人统一买单，这样回答最干脆清楚。',
+                exampleEn: 'All together on one check, please—dinner is on me tonight.',
+                exampleZh: '请合并在一张账单上一起结，今晚我请客。',
               },
               {
                 role: 'speaking',
@@ -757,15 +889,6 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
                 exampleZh: '顺便问一下，账单里已经包含服务费了吗？',
               },
               {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Would you like a copy of the receipt?',
-                meaningZh: '您需要打印一份收据吗？',
-                usageNote: '刷完卡服务员都会问。需要报销答 Yes, please.；不需要答 No, I am good, thanks.',
-                exampleEn: 'All set! Would you like a copy of the receipt?',
-                exampleZh: '已经支付成功！需要给您一份收据吗？',
-              },
-              {
                 role: 'speaking',
                 usageSlot: 'sentence',
                 english: 'Thanks so much for the great service!',
@@ -774,6 +897,80 @@ export const RESTAURANT_ORDERING_PRESET: ScenarioPresetBundle = {
                 exampleEn: 'No receipt needed. Thanks so much for the great service!',
                 exampleZh: '不用收据了。非常感谢您热情周到的服务！',
               },
+            ],
+          },
+        ],
+        listeningIntents: [
+          {
+            meaningZh: '询问这道菜是否还在吃、能否收走',
+            usageNote: 'working on that 在餐桌上指“还在慢慢吃”，千万别直译成工作。吃完了答 I am all done；想打包顺势要打包盒。',
+            variants: [
+              { text: 'Are you still working on that?', style: 'standard' },
+              { text: 'Still working on that plate, or all done?', style: 'casual' },
+              { text: 'Have you finished eating, or may I clear your dish?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问您现在是否需要买单',
+              '询问这道菜的味道是否满意',
+              '询问您是否需要再加一份主菜',
+            ],
+            suggestedResponses: [
+              { en: 'I am all done, you can clear it, thanks.', zh: '我已经吃完了，可以收走了，谢谢。' },
+              { en: 'Could I get a to-go box for this?', zh: '这个可以给我一个打包盒吗？' },
+            ],
+          },
+          {
+            meaningZh: '询问是否需要看甜点菜单',
+            usageNote: '收完主菜盘子后服务员常顺口推荐甜点或咖啡。不想点直接礼貌回绝并顺便要账单。',
+            variants: [
+              { text: 'Would you like to see the dessert menu?', style: 'standard' },
+              { text: 'Save any room for dessert tonight?', style: 'casual' },
+              { text: 'Can I bring you sweets or coffee after your meal?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问是否需要打包剩菜',
+              '询问是否需要再加饮用水',
+              '询问是否需要重新核对账单',
+            ],
+            suggestedResponses: [
+              { en: 'No thanks, we are completely full.', zh: '不用了谢谢，我们已经吃得很饱了。' },
+              { en: 'Sure, we would love to take a look.', zh: '好的，我们想看一下。' },
+            ],
+          },
+          {
+            meaningZh: '询问账单是一起结还是分开结',
+            usageNote: '多人聚餐结账前服务员常问。合并结说 All together on one check；AA 平分说 Could we split the bill evenly?。',
+            variants: [
+              { text: 'Will this be together or separate?', style: 'standard' },
+              { text: 'All on one check, or splitting it up?', style: 'casual' },
+              { text: 'Are you paying as a single group or individually?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问您要用现金还是刷卡支付',
+              '询问是否需要打印消费收据',
+              '询问是否要把小费刷进卡里',
+            ],
+            suggestedResponses: [
+              { en: 'All together on one check, please.', zh: '请合并在一张账单上一起结。' },
+              { en: 'Could we split the bill evenly?', zh: '我们可以平均分摊账单吗？' },
+            ],
+          },
+          {
+            meaningZh: '询问是否需要一份消费收据',
+            usageNote: '刷卡完成后服务员通常会问。需要报销答 Yes, please.；不需要答 No, I am good, thanks.。',
+            variants: [
+              { text: 'Would you like a copy of the receipt?', style: 'standard' },
+              { text: 'Want your receipt with you?', style: 'casual' },
+              { text: 'Do you need a printed record of the payment?', style: 'paraphrase' },
+            ],
+            distractorsZh: [
+              '询问是否需要再看一次菜单',
+              '询问是否需要一个打包袋',
+              '询问是否要核对服务费明细',
+            ],
+            suggestedResponses: [
+              { en: 'Yes, please, I need it for work.', zh: '要的，谢谢，我报销需要。' },
+              { en: 'No, I am good. Thanks so much for the great service!', zh: '不用了。非常感谢您周到的服务！' },
             ],
           },
         ],

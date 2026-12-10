@@ -6,6 +6,7 @@ import {
   ConversationSpeaker,
   ErrorCategory,
   EvidenceOutcome,
+  KnowledgeKind,
 } from '@prisma/client';
 import { NextTurnAssist } from '../../ai/conversation.schema';
 
@@ -152,8 +153,10 @@ export interface MaterialLessonLike {
     knowledgeLinks: Array<{
       knowledgeItem: {
         id: string;
+        kind?: KnowledgeKind;
         expression: string;
         meaningZh: string;
+        listeningJson?: unknown;
       };
     }>;
   }>;
