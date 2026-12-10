@@ -54,17 +54,35 @@ export class AuthService {
   }
 
   async verifyToken(token: string): Promise<AuthUser> {
+    let payload: AuthUser;
     try {
-      const payload = await this.jwtService.verifyAsync<AuthUser>(token);
-      if (!payload.userId || !payload.email) {
-        throw new Error('Missing claims');
-      }
-      return { userId: payload.userId, email: payload.email };
+      payload = await this.jwtService.verifyAsync<AuthUser>(token);
     } catch {
       throw new UnauthorizedException({
         code: 'INVALID_TOKEN',
         message: 'Authentication token is invalid or expired',
       });
     }
+
+    if (!payload.userId || !payload.email) {
+      throw new UnauthorizedException({
+        code: 'INVALID_TOKEN',
+        message: 'Authentication token is invalid or expired',
+      });
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: { id: true, email: true },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException({
+        code: 'INVALID_TOKEN',
+        message: 'Authentication token is invalid or expired',
+      });
+    }
+
+    return { userId: user.id, email: user.email };
   }
 }

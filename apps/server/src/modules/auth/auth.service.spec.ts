@@ -48,4 +48,24 @@ describe('AuthService', () => {
       UnauthorizedException,
     );
   });
+
+  it('rejects a signed JWT when the user no longer exists in the database', async () => {
+    const token = await jwtService.signAsync({
+      userId: '22222222-2222-2222-2222-222222222222',
+      email: 'deleted@scenetalk.local',
+    });
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
+    } as unknown as PrismaService;
+
+    const service = new AuthService(prisma, jwtService);
+    await expect(service.verifyToken(token)).rejects.toMatchObject({
+      status: 401,
+      response: {
+        code: 'INVALID_TOKEN',
+      },
+    });
+  });
 });
