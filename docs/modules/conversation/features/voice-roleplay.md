@@ -9,14 +9,14 @@ slice: I4
 ## 1. 目标与非目标
 
 - **目标**：
-  - 统一基于 `ConversationSession` 承载三种轮次式语音实战模式（`客户端录音 -> 服务端 STT -> LLM 角色回复 -> 客户端原生 TTS 播报`，全模式保留静音环境文字输入兜底）：
+  - 统一基于 `ConversationSession` 承载三种轮次式语音实战模式（`客户端录音 -> 服务端 STT -> LLM 角色回复 -> 服务端自然人声 TTS 播报（带本地缓存与客户端原生 TTS 降级）`，全模式保留静音环境文字输入兜底）：
     1. **语音陪练（`practice`）**：围绕单课 `CommunicationTask`，4–8 轮角色扮演，开放完整三档渐进辅助（`none` / `hint` / `full_reference`），用于无压力开口练习；
     2. **小节通关考（`lesson_exam`）**：围绕单课 `CommunicationTask` 的正式实战考核（最多 8 轮），**禁用完整参考表达（`full_reference`），整场最多允许使用 1 次关键词提示（`hint`）**，输出逐条验收清单（`checklist`）；确定性通过后直接判定该小节「已通关」；
     3. **场景综合大考（`scenario_exam`）**：当前路径所有未归档小节全部通过 `lesson_exam` 后解锁，串联整个场景所有核心沟通目标进行一场连续多阶段无参考语音实战（8–12 轮，整场同样最多允许 1 次关键词提示、禁用 `full_reference`），输出分小节目标的综合成绩单，确定性通过后判定整个场景「已通关」；
   - 统一通过硅基流动（默认 `Qwen/Qwen3-ASR-1.7B`）执行低延迟忠实语音转写，并通过独立实测验证逐字忠实转写能力；
   - 对话结束（AI 判定任务达成、达到轮次上限或用户主动结束）后生成有依据的评估反馈，追加写入不可变的 `evidence_records`（`source_type = 'conversation'`）与 `error_records`，并将用户在对话中准确主动使用的本课/本场景知识点（`demonstratedKnowledgeItemIds`）沉淀为独立知识点证据，驱动 `MasteryState` 确定性更新与复习闭环。
 - **非目标**：
-  - 不实现实时全双工语音流、打断播报或 WebSocket 音频传输（归属 V0.2）；
+  - 不实现实时全双工语音流、打断播报或 WebSocket 音频传输；
   - 不实现音素级高精度发音评分，绝不基于转写文本伪造发音分数；
   - 不持久化原始录音文件至本地永久存储或云端对象存储。
 
@@ -26,7 +26,7 @@ slice: I4
    - **课程内入口（`LessonLearningScreen`）**：底部提供「语音陪练」（`/lessons/:lessonId/conversation?mode=practice`）与「小节通关考」（`/lessons/:lessonId/conversation?mode=lesson_exam`）；
    - **场景大考入口（`ScenarioDetailScreen`）**：路径底部展示「场景综合大考」卡片，未全部小节通关时展示锁定态与剩余小节数；全部小节通关后解锁，点击进入 `/scenarios/:scenarioId/exam`；
    - 进入页面先查询对应 `latest` 接口（课程按 `mode` 隔离，互不覆盖彼此活跃会话）：
-     - 若存在 `status = active` 的未完成会话，直接恢复全部历史轮次、已用提示次数与当前轮辅助内容，并自动触发原生 TTS 朗读最新一条 AI 台词；
+     - 若存在 `status = active` 的未完成会话，直接恢复全部历史轮次、已用提示次数与当前轮辅助内容，并自动触发 TTS 朗读最新一条 AI 台词；
      - 若存在 `status = completed` 的会话，默认展示上次反馈/成绩单，并提供「再来一轮陪练」/「重新挑战考试」按钮；
      - 若尚无会话，自动携带新 UUID `idempotencyKey` 开场并朗读首句开场白。
 2. **轮次式语音交互与转写确认**：
@@ -53,8 +53,8 @@ slice: I4
 - **会话唯一活跃与幂等**：
   - 同一 `(user_id, lesson_id, idempotency_key)` 重复创建会话直接返回既有 `ConversationSession`；
   - 默认若该课已存在 `status = active` 的会话且未传 `forceNew = true`，直接返回该活跃会话（`200`），避免重复扣费；传 `forceNew = true` 时在短事务内将旧 `active` 会话标记为 `abandoned`（保留历史记录不删除），再创建新会话；
-  - 同一 `(session_id, idempotency_key)` 重复提交用户轮次时，直接返回已落库的该轮用户消息与对应 AI 回复，不重复调用模型、不产生重复轮次；
-  - 同一会话重复调用 `finish`（或已处于 `completed` 状态）时，直接返回已落库的反馈与 `evidenceId`，绝不重复写入 `evidence_records` 或 `error_records`。
+  - 同一 `(session_id, idempotency_key)` 重复或并发提交用户轮次时，事务内通过 `(status = active, turn_count = 预期值)` 乐观锁及唯一约束冲突回查保证幂等返回已落库的该轮用户消息与对应 AI 回复，不返回 500、不向已结束会话追加轮次；
+  - 同一会话重复或并发调用 `finish`（或已处于 `completed` 状态）时，事务内通过 `status = active` 原子抢占与唯一约束冲突回查直接返回已落库的反馈与 `evidenceId`，绝不重复写入 `evidence_records` 或 `error_records`。
 - **考场规则与服务端强制护栏**：
   - 课程陪练（`practice`）默认 `maxTurns = 8`、`maxHints = null`（不限提示）；
   - 小节通关考（`lesson_exam`）默认 `maxTurns = 8`、`maxHints = 1`；
@@ -139,7 +139,7 @@ stateDiagram-v2
 - `ConversationInputMode`: `voice | text`
 
 新增表与变更：
-- `conversation_sessions`：`id`, `user_id`, `mode` (`ConversationSessionMode`, default `practice`), `scenario_id` (nullable), `learning_path_id` (nullable), `lesson_id` (nullable，场景大考为空), `communication_task_id` (nullable，场景大考为空), `idempotency_key`, `status`, `partner_role`, `scene_context_zh`, `max_turns` (default `8`), `turn_count` (default `0`), `hint_count` (default `0`), `max_hints` (nullable), `passed` (nullable boolean), `highest_assistance_level` (`AssistanceLevel`, default `none`), `summary_feedback_json` (nullable), `evidence_id` (nullable), `started_at`, `completed_at` (nullable), `created_at`, `updated_at`；唯一索引 `(user_id, lesson_id, idempotency_key)`、`(user_id, scenario_id, idempotency_key)`；索引 `(user_id, lesson_id, mode, created_at)`、`(user_id, scenario_id, mode, created_at)`。
+- `conversation_sessions`：`id`, `user_id`, `mode` (`ConversationSessionMode`, default `practice`), `scenario_id` (nullable), `learning_path_id` (nullable), `lesson_id` (nullable，场景大考为空), `communication_task_id` (nullable，场景大考为空), `idempotency_key`, `status`, `partner_role`, `scene_context_zh`, `max_turns` (default `8`), `turn_count` (default `0`), `hint_count` (default `0`), `max_hints` (nullable), `passed` (nullable boolean), `highest_assistance_level` (`AssistanceLevel`, default `none`), `summary_feedback_json` (nullable), `evidence_id` (nullable), `started_at`, `completed_at` (nullable), `created_at`, `updated_at`；唯一索引 `(user_id, lesson_id, idempotency_key)`、`(user_id, scenario_id, mode, idempotency_key)`；索引 `(user_id, lesson_id, mode, created_at)`、`(user_id, scenario_id, mode, created_at)`。
 - `conversation_turns`：`id`, `session_id`, `turn_index`, `speaker`, `text_en`, `translation_zh` (nullable), `input_mode` (nullable), `assistance_level` (nullable), `idempotency_key` (nullable), `stt_duration_ms` (nullable), `coach_hint_json` (nullable), `created_at`；唯一索引 `(session_id, turn_index)`、`(session_id, idempotency_key)`。
 - `evidence_records`（增量变更，兼容已有数据）：新增可空列 `conversation_session_id`（外键指向 `conversation_sessions.id`，`onDelete: SetNull`）及唯一索引 `(user_id, conversation_session_id, idempotency_key)`。
 

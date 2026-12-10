@@ -62,8 +62,20 @@ flowchart TD
 
 业务职责以[产品信息架构](../product/information-architecture.md)为准。NestJS 代码按实际需要建立领域模块，每个模块负责其业务规则、权威数据及公开能力；客户端按 Feature 组织与之相适应的功能，但不强制一一对应。
 
-- 模块通过公开服务或明确的用例契约协作，不直接修改其他模块的内部数据对象；跨模块查询通过明确的读接口或查询用例组织。
-- 跨模块学习流程由对应业务用例负责协调，避免相互调用形成循环依赖。首页及统计是聚合能力，不因此拥有所有模块的数据。
+- 模块通过公开服务或明确的用例契约协作，跨模块学习流程由对应业务用例负责协调，避免相互调用形成循环依赖。首页及统计是聚合能力，不因此拥有所有模块的数据。
+- **单体数据写入约定**：当前为个人维护的模块化单体，服务端共享同一套 Prisma Schema；涉及多表原子一致性的业务用例允许在单个数据库事务内直写相关表（不为形式主义强拆跨模块 Repository 胶水层），但须遵守下表的写入职责边界：
+
+| 数据表 | 允许写入的模块 | 说明 |
+| --- | --- | --- |
+| `users` / `user_profiles` | `auth`、`profile` | 鉴权与基础档案 |
+| `scenarios` / `learning_paths` / `learning_modules` / `lessons` / `communication_tasks` | `scenario` | 唯一结构写入方；`conversation` 仅在会话完成时更新 `scenarios.updated_at` 排序时间戳 |
+| `lesson_materials` | `learning`、`scenario` | `learning` 负责按需生成；`scenario` 仅在实例化预构建内容包时原子写入初始教材 |
+| `lesson_progress` | `learning`、`conversation` | `learning` 维护阅读进度；`conversation` 仅在小节通关考通过时原子同步完成态 |
+| `knowledge_items` / `lesson_knowledge_items` | `learning`、`review` | `learning` 负责教材解析建档与曝光态；`review`（`MasteryDerivationService`）为掌握度与复习时间唯一派生写入方 |
+| `conversation_sessions` / `conversation_turns` | `conversation` | 陪练与考试状态唯一写入方 |
+| `evidence_records` / `error_records` | `conversation`、`review` | 仅允许追加写入不可变作答证据与错题记录 |
+| 知识库与错题本展示 | 无（`knowledge` 模块严格只读） | 只聚合查询已有资产，不产生写副作用 |
+
 - AI 教学能力接收业务层提供的上下文与任务约束，返回候选内容、评价及必要依据，不反向依赖领域模块内部实现。
 - 共享代码仅在职责稳定且实际复用时提取。代码模块不以尚未开发的产品功能为理由提前建空壳。
 

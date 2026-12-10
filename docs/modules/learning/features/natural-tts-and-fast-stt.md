@@ -10,7 +10,7 @@ slice: I7
 
 - **目标**：
   - 将硅基流动默认语音转写模型 `SILICONFLOW_STT_MODEL` 从 `FunAudioLLM/SenseVoiceSmall` 升级为 `Qwen/Qwen3-ASR-1.7B`（实测 5/5 逐字忠实保留、平均耗时约 184ms），显著消除语音陪练、通关考、教材跟读与每日复习中的识别长尾等待；
-  - 服务端落地 `TtsClient` 适配器（`SiliconFlowTtsClient`，调用硅基流动 `/audio/speech`，默认 `FunAudioLLM/CosyVoice2-0.5B` / `FunAudioLLM/CosyVoice2-0.5B:anna`），提供统一语音合成接口 `POST /api/v1/speech/synthesize`，内置输入校验、单日配额保护与 Redis 二进制音频缓存（TTL 7 天，命中不重复计费）；
+  - 服务端落地 `TtsClient` 适配器（`SiliconFlowTtsClient`，调用硅基流动 `/audio/speech`，默认 `FunAudioLLM/CosyVoice2-0.5B` / `FunAudioLLM/CosyVoice2-0.5B:anna`），提供统一语音合成接口 `POST /api/v1/speech/synthesize`，内置输入校验、独立单日 TTS 配额保护（与核心 LLM/STT 配额隔离）与 Redis 二进制音频缓存（TTL 7 天，命中不重复计费）；
   - 移动端引入轻量音频播放依赖 `audioplayers`，升级共享的 `TtsService` 为「本地文件缓存（0ms）-> 服务端自然人声合成 -> 异常/超时静默降级 `FlutterTts`」三级播报策略，并在对话连播时后台预取下一句，让教材、跟读、陪练、通关考与复习 5 处朗读无感升级为自然人声。
 - **非目标**：
   - 不实现实时双工语音流、流式打断或 WebSocket 音频传输；
@@ -44,7 +44,7 @@ slice: I7
   - `speed` 仅允许 `normal | slow`（默认 `normal`），分别映射至上游参数 `1.0` / `0.8`。
 - **双层缓存与配额不变量**：
   - 服务端 Redis 缓存键：`scenetalk:tts:v1:${sha256(model + '|' + voice + '|' + speed + '|' + text)}`，值存 Base64 编码音频，TTL **7 天**；单条音频超过 **1 MB** 时跳过写入 Redis，避免挤占内存；
-  - 命中服务端 Redis 缓存时直接返回 `200 audio/mpeg`（响应头 `X-Tts-Cache: hit`），**绝不消耗 `AiQuotaService` 配额**；仅缓存未命中触发上游合成前扣减配额；
+  - 命中服务端 Redis 缓存时直接返回 `200 audio/mpeg`（响应头 `X-Tts-Cache: hit`），**绝不消耗 TTS 配额**；仅缓存未命中触发上游合成前扣减独立 TTS 单日配额（`TTS_DAILY_REQUEST_LIMIT`，Redis 键 `scenetalk:tts:quota:<UTC_DATE>`），绝不占用 `AI_DAILY_REQUEST_LIMIT` 核心 LLM/STT 配额，避免朗读挤瘫陪练与评测；
   - 移动端本地缓存目录：`<TemporaryDirectory>/scenetalk_tts_cache/`，最多保留 **120** 个音频文件，超限时按最后修改时间清理最旧文件。
 - **隐私、日志与权威状态隔离**：
   - 日志仅记录 `provider`、`model`、`speed`、`textLength`、`cache`、`latencyMs` 与状态码，绝不打印 `SILICONFLOW_API_KEY`；
@@ -60,7 +60,7 @@ slice: I7
 | --- | --- | --- |
 | 文本为空、超过 500 字或 `speed` 非法 | `400 VALIDATION_ERROR` | 拦截于 API 边界，不调 TTS、不扣配额 |
 | 未登录或 Token 无效 | `401 UNAUTHORIZED` | 客户端静默降级至原生 `FlutterTts` |
-| 单日 AI 配额耗尽 | `429 AI_QUOTA_EXCEEDED` | 拦截于配额层，客户端静默降级至原生 `FlutterTts` |
+| 单日 TTS 配额耗尽 | `429 TTS_QUOTA_EXCEEDED` | 拦截于配额层，不影响核心 LLM/STT 配额，客户端静默降级至原生 `FlutterTts` |
 | `SILICONFLOW_API_KEY` 为空或上游返回非 2xx / 空音频 | `502 TTS_PROVIDER_ERROR` | 记录脱敏告警日志，客户端静默降级至原生 `FlutterTts` |
 | 上游合成超时（12s）或客户端等待超时（8s） | `504 TTS_TIMEOUT` / 客户端超时 | 不重试避免拖慢体感，客户端立即降级至原生 `FlutterTts` |
 | Redis 读写异常 | 降级跳过缓存 | 记录告警日志，继续走实时合成，不阻断播报 |
@@ -81,6 +81,7 @@ slice: I7
 | `SILICONFLOW_TTS_BASE_URL` | 硅基流动语音合成地址 | `https://api.siliconflow.cn/v1` |
 | `SILICONFLOW_TTS_MODEL` | 硅基流动语音合成模型 | `FunAudioLLM/CosyVoice2-0.5B` |
 | `SILICONFLOW_TTS_VOICE` | 硅基流动预设人声 | `FunAudioLLM/CosyVoice2-0.5B:anna` |
+| `TTS_DAILY_REQUEST_LIMIT` | 独立 TTS 单日合成配额上限（与核心 AI 配额隔离，0 表示禁用） | `500` |
 
 复用现有 `SILICONFLOW_API_KEY`，线上 `.env.production` 无需新增密钥即可直接生效。
 
@@ -108,7 +109,7 @@ slice: I7
 ## 7. 验收标准
 
 - `[auto]` Given `SiliconFlowTtsClient` 收到合法文本与配置，When 调用 `synthesize`，Then 请求命中 `${SILICONFLOW_TTS_BASE_URL}/audio/speech`、携带 `Authorization: Bearer ...` 与 `{ model, input, voice, response_format: "mp3", speed }`，返回 MP3 字节流；当 Key 为空、上游返回非 2xx、空响应或超时时抛出稳定 `TtsProviderError` / `TtsTimeoutError` 且日志不泄露 Key。
-- `[auto]` Given `SpeechService` 收到相同 `text` 与 `speed` 的连续两次合成请求，When 第一次未命中 Redis 缓存、第二次命中缓存，Then 第一次扣减 1 次配额并写入缓存返回 `cache: "miss"`，第二次直接返回缓存音频且 `TtsClient` 调用次数仍为 1、配额调用次数仍为 1；空文本或超 500 字返回 `400 VALIDATION_ERROR`。
+- `[auto]` Given `SpeechService` 收到相同 `text` 与 `speed` 的连续两次合成请求，When 第一次未命中 Redis 缓存、第二次命中缓存，Then 第一次扣减 1 次独立 TTS 配额（不消耗核心 LLM/STT 配额）并写入缓存返回 `cache: "miss"`，第二次直接返回缓存音频且 `TtsClient` 调用次数仍为 1、配额调用次数仍为 1；空文本或超 500 字返回 `400 VALIDATION_ERROR`。
 - `[auto]` Given 本切片全部代码修改完成，When 执行 `pnpm check` 与 `pnpm build:server`，Then 服务端类型检查、全部单测与 Flutter 静态分析均 0 错误通过。
 - `[eval]` Given 默认 `SILICONFLOW_STT_MODEL=Qwen/Qwen3-ASR-1.7B`，When 执行 `pnpm eval:stt-verbatim`，Then 5 条逐字防纠错样例保留率 >= 80%（目标 5/5）并刷新评测报告。
 - `[manual]` Given 真机打开课程教材、跟读面板、语音陪练、小节通关考与每日复习，When 触发朗读、倍速切换、示范对话连播、连续点切新句与录音打断，Then 全部输出自然人声、同句二次播放瞬时出声、切换与录音无叠音；断开服务端后自动静默降级为系统朗读；语音陪练与考试的识别耗时明显缩短。
