@@ -50,6 +50,7 @@ const uuidSchema = z.string().uuid();
 export interface ScenarioListItem {
   id: string;
   title: string;
+  presetCode: string | null;
   latestPathStatus: LearningPathStatus | null;
   lessonCount: number;
   completedLessonCount: number;
@@ -213,6 +214,7 @@ export class ScenarioService {
       return {
         id: scenario.id,
         title: scenario.title,
+        presetCode: scenario.presetCode ?? null,
         latestPathStatus: latestPath?.status ?? null,
         lessonCount,
         completedLessonCount,

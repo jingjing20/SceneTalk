@@ -128,6 +128,13 @@ export class ConversationEvaluationService {
       throw mapConversationAiError(error);
     }
 
+    const validExpressionIds = new Set(
+      context.knowledgeItems.map((item) => item.id),
+    );
+    const filteredDemonstratedIds = evaluation.demonstratedKnowledgeItemIds.filter(
+      (id) => validExpressionIds.has(id),
+    );
+
     const summaryFeedback: ConversationSummaryFeedbackDto = {
       outcome: evaluation.outcome as EvidenceOutcome,
       overallFeedback: evaluation.overallFeedback,
@@ -138,13 +145,16 @@ export class ConversationEvaluationService {
         passed: item.passed,
         evidenceZh: item.evidenceZh,
       })),
-      demonstratedKnowledgeItemIds: evaluation.demonstratedKnowledgeItemIds,
+      demonstratedKnowledgeItemIds: filteredDemonstratedIds,
       corrections: evaluation.corrections.map((c) => ({
         category: c.category as ErrorCategory,
         originalSegment: c.originalSegment,
         suggestedSegment: c.suggestedSegment,
         reasonZh: c.reasonZh,
-        knowledgeItemId: c.knowledgeItemId ?? null,
+        knowledgeItemId:
+          c.knowledgeItemId && validExpressionIds.has(c.knowledgeItemId)
+            ? c.knowledgeItemId
+            : null,
       })),
     };
 

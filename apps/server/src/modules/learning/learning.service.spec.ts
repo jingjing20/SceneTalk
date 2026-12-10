@@ -1,7 +1,11 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import {
+  AssistanceLevel,
   ConversationSessionMode,
   ConversationSessionStatus,
+  EvidenceOutcome,
+  EvidenceSourceType,
+  KnowledgeKind,
   KnowledgeMasteryState,
   KnowledgeUsageSlot,
   LessonExpressionRole,
@@ -16,9 +20,11 @@ import { LessonMaterialGeneratorService } from '../../ai/lesson-material-generat
 import { LlmClient } from '../../ai/llm-client.interface';
 import { SpeechTranscriptionService } from '../../ai/speech-transcription.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { MasteryDerivationService } from '../review/mastery-derivation.service';
 import { LearningService } from './learning.service';
 import { LessonMaterialExecutorService } from './lesson-material.executor';
 import { LessonMaterialJobPayload } from './lesson-material.queue';
+import { StoredListeningJson } from './listening.types';
 
 interface StoredLesson {
   id: string;
@@ -48,6 +54,7 @@ interface StoredMaterial {
 interface StoredKnowledgeItem {
   id: string;
   userId: string;
+  kind: KnowledgeKind;
   expression: string;
   normalizedText: string;
   usageSlot: KnowledgeUsageSlot;
@@ -55,7 +62,24 @@ interface StoredKnowledgeItem {
   usageNote: string;
   exampleEn: string;
   exampleZh: string;
+  listeningJson: unknown;
   masteryState: KnowledgeMasteryState;
+  lastReviewedAt: Date | null;
+  nextReviewAt: Date | null;
+}
+
+interface StoredEvidenceRecord {
+  id: string;
+  userId: string;
+  lessonId: string | null;
+  knowledgeItemId: string | null;
+  idempotencyKey: string;
+  sourceType: EvidenceSourceType;
+  assistanceLevel: AssistanceLevel;
+  userAnswer: string;
+  outcome: EvidenceOutcome;
+  feedbackJson: unknown;
+  createdAt: Date;
 }
 
 interface StoredLessonKnowledgeLink {
@@ -85,6 +109,7 @@ function createInMemoryLearningPrisma(lessonsSeed: StoredLesson[]) {
   const links = new Map<string, StoredLessonKnowledgeLink>();
   const progressMap = new Map<string, StoredProgress>();
   const passedExams = new Map<string, { completedAt: Date }>();
+  const evidenceRecords = new Map<string, StoredEvidenceRecord>();
 
   const hydrateMaterial = (mat: StoredMaterial) => {
     const lesson = lessons.get(mat.lessonId)!;
@@ -124,6 +149,7 @@ function createInMemoryLearningPrisma(lessonsSeed: StoredLesson[]) {
     links,
     progressMap,
     passedExams,
+    evidenceRecords,
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(prisma),
     conversationSession: {
       findFirst: async ({
@@ -261,25 +287,65 @@ function createInMemoryLearningPrisma(lessonsSeed: StoredLesson[]) {
       },
     },
     knowledgeItem: {
+      findFirst: async ({
+        where,
+        select,
+      }: {
+        where: { id: string; userId: string };
+        select?: {
+          lessonLinks?: { where?: { lessonId?: string } };
+        };
+      }) => {
+        const item = knowledgeItems.get(where.id);
+        if (!item || item.userId !== where.userId) {
+          return null;
+        }
+        const allItemLinks = Array.from(links.values()).filter(
+          (l) => l.knowledgeItemId === item.id,
+        );
+        const filterLessonId = select?.lessonLinks?.where?.lessonId;
+        const filteredLinks = filterLessonId
+          ? allItemLinks.filter((l) => l.lessonId === filterLessonId)
+          : allItemLinks;
+        return {
+          ...item,
+          lessonLinks: filteredLinks,
+          _count: { lessonLinks: allItemLinks.length },
+        };
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: Partial<StoredKnowledgeItem>;
+      }) => {
+        const existing = knowledgeItems.get(where.id)!;
+        const updated = { ...existing, ...data };
+        knowledgeItems.set(where.id, updated);
+        return updated;
+      },
       upsert: async ({
         where,
         create,
         update,
       }: {
         where: {
-          userId_normalizedText_usageSlot: {
+          userId_kind_normalizedText_usageSlot: {
             userId: string;
+            kind: KnowledgeKind;
             normalizedText: string;
             usageSlot: KnowledgeUsageSlot;
           };
         };
-        create: Omit<StoredKnowledgeItem, 'id'>;
+        create: Omit<StoredKnowledgeItem, 'id' | 'lastReviewedAt' | 'nextReviewAt'>;
         update: Partial<StoredKnowledgeItem>;
       }) => {
-        const key = where.userId_normalizedText_usageSlot;
+        const key = where.userId_kind_normalizedText_usageSlot;
         const existing = Array.from(knowledgeItems.values()).find(
           (k) =>
             k.userId === key.userId &&
+            k.kind === key.kind &&
             k.normalizedText === key.normalizedText &&
             k.usageSlot === key.usageSlot,
         );
@@ -288,7 +354,13 @@ function createInMemoryLearningPrisma(lessonsSeed: StoredLesson[]) {
           knowledgeItems.set(existing.id, updated);
           return updated;
         }
-        const created: StoredKnowledgeItem = { id: randomUUID(), ...create };
+        const created: StoredKnowledgeItem = {
+          id: randomUUID(),
+          ...create,
+          listeningJson: create.listeningJson ?? null,
+          lastReviewedAt: null,
+          nextReviewAt: null,
+        };
         knowledgeItems.set(created.id, created);
         return created;
       },
@@ -316,6 +388,77 @@ function createInMemoryLearningPrisma(lessonsSeed: StoredLesson[]) {
         }
         return { count };
       },
+    },
+    evidenceRecord: {
+      findUnique: async ({
+        where,
+      }: {
+        where: {
+          userId_knowledgeItemId_sourceType_idempotencyKey?: {
+            userId: string;
+            knowledgeItemId: string;
+            sourceType: EvidenceSourceType;
+            idempotencyKey: string;
+          };
+        };
+      }) => {
+        const key = where.userId_knowledgeItemId_sourceType_idempotencyKey;
+        if (!key) return null;
+        return (
+          Array.from(evidenceRecords.values()).find(
+            (ev) =>
+              ev.userId === key.userId &&
+              ev.knowledgeItemId === key.knowledgeItemId &&
+              ev.sourceType === key.sourceType &&
+              ev.idempotencyKey === key.idempotencyKey,
+          ) ?? null
+        );
+      },
+      findMany: async ({
+        where,
+      }: {
+        where: { userId: string; knowledgeItemId: string };
+      }) => {
+        return Array.from(evidenceRecords.values())
+          .filter(
+            (ev) =>
+              ev.userId === where.userId &&
+              ev.knowledgeItemId === where.knowledgeItemId,
+          )
+          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      },
+      create: async ({ data }: { data: Partial<StoredEvidenceRecord> }) => {
+        const created: StoredEvidenceRecord = {
+          id: randomUUID(),
+          userId: data.userId!,
+          lessonId: data.lessonId ?? null,
+          knowledgeItemId: data.knowledgeItemId ?? null,
+          idempotencyKey: data.idempotencyKey!,
+          sourceType: data.sourceType!,
+          assistanceLevel: data.assistanceLevel!,
+          userAnswer: data.userAnswer!,
+          outcome: data.outcome!,
+          feedbackJson: data.feedbackJson ?? {},
+          createdAt: new Date(),
+        };
+        evidenceRecords.set(created.id, created);
+        return created;
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: Partial<StoredEvidenceRecord>;
+      }) => {
+        const existing = evidenceRecords.get(where.id)!;
+        const updated = { ...existing, ...data };
+        evidenceRecords.set(where.id, updated);
+        return updated;
+      },
+    },
+    errorRecord: {
+      findMany: async () => [],
     },
     lessonKnowledgeItem: {
       create: async ({ data }: { data: Omit<StoredLessonKnowledgeLink, 'id'> }) => {
@@ -365,21 +508,12 @@ function createInMemoryLearningPrisma(lessonsSeed: StoredLesson[]) {
 }
 
 const VALID_MATERIAL_JSON = JSON.stringify({
-  lessonOverview: '学习海外餐厅入座、等位询问、点水并请求多看几分钟菜单的完整实用表达。',
+  lessonOverview: '学习海外餐厅入座、等位询问、点水、听懂对方常问并请求多看几分钟菜单的实用表达。',
   groups: [
     {
       title: '入座与等位确认',
       sortOrder: 1,
       expressions: [
-        {
-          role: 'listening',
-          usageSlot: 'sentence',
-          english: 'How many in your party?',
-          meaningZh: '请问几位？',
-          usageNote: '迎宾最常用问句，party 指同行的人。',
-          exampleEn: 'Welcome! How many in your party?',
-          exampleZh: '欢迎！请问几位？',
-        },
         {
           role: 'speaking',
           usageSlot: 'phrase',
@@ -390,13 +524,13 @@ const VALID_MATERIAL_JSON = JSON.stringify({
           exampleZh: '你好，两人桌谢谢。',
         },
         {
-          role: 'listening',
+          role: 'speaking',
           usageSlot: 'sentence',
-          english: 'Do you have a reservation?',
-          meaningZh: '请问您有预约吗？',
-          usageNote: '没预约直接回答 No, we do not.',
-          exampleEn: 'Do you have a reservation tonight?',
-          exampleZh: '请问今晚有预约吗？',
+          english: 'We do not have a reservation.',
+          meaningZh: '我们没有预约。',
+          usageNote: '没预约直接回答。',
+          exampleEn: 'Hi, we do not have a reservation tonight.',
+          exampleZh: '你好，我们今晚没有预约。',
         },
         {
           role: 'speaking',
@@ -410,18 +544,9 @@ const VALID_MATERIAL_JSON = JSON.stringify({
       ],
     },
     {
-      title: '带位与选座',
+      title: '选座与菜单沟通',
       sortOrder: 2,
       expressions: [
-        {
-          role: 'listening',
-          usageSlot: 'sentence',
-          english: 'Right this way, please.',
-          meaningZh: '请这边走。',
-          usageNote: '带位常用语。',
-          exampleEn: 'Right this way, please. Here is your table.',
-          exampleZh: '请这边走，这是您的桌位。',
-        },
         {
           role: 'speaking',
           usageSlot: 'sentence',
@@ -439,21 +564,6 @@ const VALID_MATERIAL_JSON = JSON.stringify({
           usageNote: '礼貌向服务员要菜单。',
           exampleEn: 'Excuse me, could we see the menu, please?',
           exampleZh: '不好意思，可以给我们看下菜单吗？',
-        },
-      ],
-    },
-    {
-      title: '饮品与菜单沟通',
-      sortOrder: 3,
-      expressions: [
-        {
-          role: 'listening',
-          usageSlot: 'sentence',
-          english: 'Can I start you off with something to drink?',
-          meaningZh: '先来点喝的吗？',
-          usageNote: '入座后服务员第一句常见问法。',
-          exampleEn: 'Can I start you off with something to drink?',
-          exampleZh: '先来点喝的吗？',
         },
         {
           role: 'speaking',
@@ -473,6 +583,47 @@ const VALID_MATERIAL_JSON = JSON.stringify({
           exampleEn: 'Could we have a few more minutes to look at the menu?',
           exampleZh: '我们能再看几分钟菜单吗？',
         },
+      ],
+    },
+  ],
+  listeningIntents: [
+    {
+      meaningZh: '询问你们一共几位用餐',
+      usageNote: '直接报出人数即可。',
+      variants: [
+        { text: 'How many in your party?', style: 'standard' },
+        { text: 'Just the two of you tonight?', style: 'casual' },
+        { text: 'How many guests will be dining together?', style: 'paraphrase' },
+      ],
+      distractorsZh: ['询问有没有提前预约', '询问要不要坐室外', '询问是否现在结账'],
+      suggestedResponses: [
+        { en: 'Just two of us, please.', zh: '就我们两位，谢谢。' },
+      ],
+    },
+    {
+      meaningZh: '询问是否先点一些饮品',
+      usageNote: '可以先要普通饮用水。',
+      variants: [
+        { text: 'Can I start you off with something to drink?', style: 'standard' },
+        { text: 'Anything to sip on while you look?', style: 'casual' },
+        { text: 'Would you care for any beverages first?', style: 'paraphrase' },
+      ],
+      distractorsZh: ['询问有没有食物过敏', '询问要不要加甜点', '询问是否需要打包'],
+      suggestedResponses: [
+        { en: 'Just tap water, please.', zh: '先来两杯普通饮用水就好。' },
+      ],
+    },
+    {
+      meaningZh: '告知现在需要排队等位',
+      usageNote: '可以询问大概需要等多久。',
+      variants: [
+        { text: 'Do you want full coverage?', style: 'standard' },
+        { text: 'Want the complete protection plan?', style: 'casual' },
+        { text: 'Should we include comprehensive insurance today?', style: 'paraphrase' },
+      ],
+      distractorsZh: ['告知今天已经打烊', '告知窗边座位已留好', '告知需要提前付定金'],
+      suggestedResponses: [
+        { en: 'Basic coverage is fine, thanks.', zh: '基础保险就好，谢谢。' },
       ],
     },
   ],
@@ -589,11 +740,15 @@ describe('Learning I2 Acceptance Criteria [auto]', () => {
     const llmClient: LlmClient = { completeJson: llmMock };
     const sttClient = { transcribe: jest.fn() };
     const speechTranscription = new SpeechTranscriptionService(aiQuota, sttClient);
+    const masteryDerivation = new MasteryDerivationService(
+      prisma as unknown as PrismaService,
+    );
     const generator = new LessonMaterialGeneratorService(llmClient);
     const service = new LearningService(
       prisma as unknown as PrismaService,
       aiQuota,
       speechTranscription,
+      masteryDerivation,
       queue,
     );
     const executor = new LessonMaterialExecutorService(
@@ -627,7 +782,8 @@ describe('Learning I2 Acceptance Criteria [auto]', () => {
 
     const detail1 = await service.getLessonMaterial(userA, lesson1Id);
     expect(detail1.material?.status).toBe(LessonMaterialStatus.succeeded);
-    expect(detail1.material?.content?.groups).toHaveLength(3);
+    expect(detail1.material?.content?.groups).toHaveLength(2);
+    expect(detail1.material?.content?.listeningIntents).toHaveLength(3);
     expect(detail1.material?.content?.dialogue.turns).toHaveLength(10);
     expect(detail1.nextLessonId).toBe(lesson2Id);
     expect(prisma.knowledgeItems.size).toBe(10);
@@ -827,5 +983,192 @@ describe('Learning I2 Acceptance Criteria [auto]', () => {
     expect(result.tokens.every((t) => t.status === 'matched')).toBe(true);
     expect(prisma.progressMap.size).toBe(0);
     expect(prisma.knowledgeItems.size).toBe(0);
+  });
+
+  it('I9 AC1 & AC2: persists listening_intent with non-null listeningJson, hides correctOptionId on GET material, and isolates same text across kinds', async () => {
+    const llmMock = jest.fn().mockResolvedValue({
+      content: VALID_MATERIAL_JSON,
+      model: 'stub',
+    });
+    const { prisma, service, executor } = setupHarness(llmMock);
+
+    // Pre-seed an expression item with the exact same text as listeningIntent #3
+    const existingExprId = randomUUID();
+    prisma.knowledgeItems.set(existingExprId, {
+      id: existingExprId,
+      userId: userA,
+      kind: KnowledgeKind.expression,
+      expression: 'Do you want full coverage?',
+      normalizedText: 'do you want full coverage?',
+      usageSlot: KnowledgeUsageSlot.sentence,
+      meaningZh: '你需要全险吗？（主动表达）',
+      usageNote: '表达记录',
+      exampleEn: 'Do you want full coverage?',
+      exampleZh: '你需要全险吗？',
+      listeningJson: null,
+      masteryState: KnowledgeMasteryState.retained,
+      lastReviewedAt: null,
+      nextReviewAt: null,
+    });
+
+    const gen = await service.generateMaterial(userA, lesson1Id, {
+      idempotencyKey: 'i9-mat-key-001',
+    });
+    await executor.execute(gen.materialId);
+
+    const listeningItems = Array.from(prisma.knowledgeItems.values()).filter(
+      (item) => item.kind === KnowledgeKind.listening_intent,
+    );
+    expect(listeningItems).toHaveLength(3);
+    for (const li of listeningItems) {
+      expect(li.listeningJson).toBeTruthy();
+      const link = Array.from(prisma.links.values()).find(
+        (l) => l.knowledgeItemId === li.id,
+      );
+      expect(link?.role).toBe(LessonExpressionRole.listening);
+    }
+
+    // Both expression and listening_intent with "do you want full coverage?" coexist independently
+    const matchingTextItems = Array.from(prisma.knowledgeItems.values()).filter(
+      (item) => item.normalizedText === 'do you want full coverage?',
+    );
+    expect(matchingTextItems).toHaveLength(2);
+    expect(prisma.knowledgeItems.get(existingExprId)?.masteryState).toBe(
+      KnowledgeMasteryState.retained,
+    );
+
+    const detail = await service.getLessonMaterial(userA, lesson1Id);
+    expect(detail.material?.content?.listeningIntents).toHaveLength(3);
+    for (const intent of detail.material!.content!.listeningIntents!) {
+      expect('correctOptionId' in intent).toBe(false);
+    }
+  });
+
+  it('I9 AC4, AC5, AC6, AC10: handles listening-checks grading, mastery derivation, idempotency, validation, kind mismatch, and ownership', async () => {
+    const llmMock = jest.fn().mockResolvedValue({
+      content: VALID_MATERIAL_JSON,
+      model: 'stub',
+    });
+    const { prisma, service, executor } = setupHarness(llmMock);
+
+    const gen = await service.generateMaterial(userA, lesson1Id, {
+      idempotencyKey: 'i9-mat-key-002',
+    });
+    await executor.execute(gen.materialId);
+
+    const listeningItems = Array.from(prisma.knowledgeItems.values()).filter(
+      (item) => item.kind === KnowledgeKind.listening_intent,
+    );
+    const exprItem = Array.from(prisma.knowledgeItems.values()).find(
+      (item) => item.kind === KnowledgeKind.expression,
+    )!;
+    const intent1 = listeningItems[0]!;
+    const intent2 = listeningItems[1]!;
+    const intent3 = listeningItems[2]!;
+    const json1 = intent1.listeningJson as StoredListeningJson;
+    const json2 = intent2.listeningJson as StoredListeningJson;
+    const json3 = intent3.listeningJson as StoredListeningJson;
+
+    // 1. Correct + usedAssistance=false -> pass, none, independent; duplicate returns alreadyExists=true
+    const passRes = await service.submitListeningCheck(userA, lesson1Id, {
+      knowledgeItemId: intent1.id,
+      variantId: 'v1',
+      selectedOptionId: json1.correctOptionId,
+      usedAssistance: false,
+      idempotencyKey: 'idem-listen-001',
+    });
+    expect(passRes.alreadyExists).toBe(false);
+    expect(passRes.data.outcome).toBe(EvidenceOutcome.pass);
+    expect(passRes.data.assistanceLevel).toBe(AssistanceLevel.none);
+    expect(passRes.data.newMasteryState).toBe(KnowledgeMasteryState.independent);
+    expect(prisma.evidenceRecords.size).toBe(1);
+
+    const dupRes = await service.submitListeningCheck(userA, lesson1Id, {
+      knowledgeItemId: intent1.id,
+      variantId: 'v1',
+      selectedOptionId: json1.correctOptionId,
+      usedAssistance: false,
+      idempotencyKey: 'idem-listen-001',
+    });
+    expect(dupRes.alreadyExists).toBe(true);
+    expect(dupRes.data.evidenceId).toBe(passRes.data.evidenceId);
+    expect(prisma.evidenceRecords.size).toBe(1);
+
+    // 2. Correct + usedAssistance=true -> hint, assisted
+    const assistedRes = await service.submitListeningCheck(userA, lesson1Id, {
+      knowledgeItemId: intent2.id,
+      variantId: 'v2',
+      selectedOptionId: json2.correctOptionId,
+      usedAssistance: true,
+      idempotencyKey: 'idem-listen-002',
+    });
+    expect(assistedRes.data.outcome).toBe(EvidenceOutcome.pass);
+    expect(assistedRes.data.assistanceLevel).toBe(AssistanceLevel.hint);
+    expect(assistedRes.data.newMasteryState).toBe(KnowledgeMasteryState.assisted);
+
+    // 3. Wrong option -> fail
+    const wrongOptionId = json3.options.find(
+      (o) => o.id !== json3.correctOptionId,
+    )!.id;
+    const failRes = await service.submitListeningCheck(userA, lesson1Id, {
+      knowledgeItemId: intent3.id,
+      variantId: 'v1',
+      selectedOptionId: wrongOptionId,
+      usedAssistance: false,
+      idempotencyKey: 'idem-listen-003',
+    });
+    expect(failRes.alreadyExists).toBe(false);
+    expect(failRes.data.outcome).toBe(EvidenceOutcome.fail);
+    expect(failRes.data.correctOptionId).toBe(json3.correctOptionId);
+
+    // 4. Invalid variantId -> 400
+    await expect(
+      service.submitListeningCheck(userA, lesson1Id, {
+        knowledgeItemId: intent1.id,
+        variantId: 'v99',
+        selectedOptionId: json1.correctOptionId,
+        usedAssistance: false,
+        idempotencyKey: 'idem-listen-004',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // 5. Unlinked intent (intent belongs to lesson1, submitted to lesson2) -> 404
+    await expect(
+      service.submitListeningCheck(userA, lesson2Id, {
+        knowledgeItemId: intent1.id,
+        variantId: 'v1',
+        selectedOptionId: json1.correctOptionId,
+        usedAssistance: false,
+        idempotencyKey: 'idem-listen-005',
+      }),
+    ).rejects.toThrow(NotFoundException);
+
+    // 6. Expression item -> 409 KNOWLEDGE_KIND_MISMATCH
+    await expect(
+      service.submitListeningCheck(userA, lesson1Id, {
+        knowledgeItemId: exprItem.id,
+        variantId: 'v1',
+        selectedOptionId: 'a',
+        usedAssistance: false,
+        idempotencyKey: 'idem-listen-006',
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    // 7. User B -> 404 NOT_FOUND
+    await expect(
+      service.submitListeningCheck(userB, lesson1Id, {
+        knowledgeItemId: intent1.id,
+        variantId: 'v1',
+        selectedOptionId: json1.correctOptionId,
+        usedAssistance: false,
+        idempotencyKey: 'idem-listen-007',
+      }),
+    ).rejects.toThrow(NotFoundException);
+
+    // 8. Progress accepts lastSection = 'listening'
+    const progress = await service.updateProgress(userA, lesson1Id, {
+      lastSection: 'listening',
+    });
+    expect(progress.lastSection).toBe(LessonSection.listening);
   });
 });

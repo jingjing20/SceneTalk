@@ -25,6 +25,7 @@ import {
   buildScenarioTasks,
   computeScenarioExamMaxTurns,
   extractScenarioExpressions,
+  extractScenarioListeningIntents,
   mapConversationAiError,
   mapConversationSession,
 } from './conversation.helpers';
@@ -266,6 +267,7 @@ export class ScenarioExamService {
 
     const scenarioTasks = buildScenarioTasks(activeLessons);
     const expressions = extractScenarioExpressions(activeLessons);
+    const listeningIntents = extractScenarioListeningIntents(activeLessons, 2);
     const maxTurns = computeScenarioExamMaxTurns(activeLessons.length);
 
     await this.aiQuota.assertAndConsume();
@@ -285,6 +287,7 @@ export class ScenarioExamService {
           .map((t, i) => `${i + 1}. ${t.successCriteria}`)
           .join('；'),
         expressions,
+        listeningIntents,
         scenarioTasks,
       });
     } catch (error) {

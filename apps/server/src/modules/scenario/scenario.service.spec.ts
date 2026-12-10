@@ -483,8 +483,9 @@ function createInMemoryPrisma() {
         update,
       }: {
         where: {
-          userId_normalizedText_usageSlot: {
+          userId_kind_normalizedText_usageSlot: {
             userId: string;
+            kind: string;
             normalizedText: string;
             usageSlot: KnowledgeUsageSlot;
           };
@@ -492,7 +493,7 @@ function createInMemoryPrisma() {
         create: Omit<StoredKnowledgeItem, 'id'>;
         update: Partial<StoredKnowledgeItem>;
       }) => {
-        const key = where.userId_normalizedText_usageSlot;
+        const key = where.userId_kind_normalizedText_usageSlot;
         const existing = Array.from(knowledgeItems.values()).find(
           (item) =>
             item.userId === key.userId &&

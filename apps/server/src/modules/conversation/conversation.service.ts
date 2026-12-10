@@ -33,6 +33,7 @@ import {
   assertUuidOrNotFound,
   buildSessionPromptContext,
   extractLessonExpressions,
+  extractLessonListeningIntents,
   loadFullConversationSession,
   mapConversationAiError,
   mapConversationSession,
@@ -268,6 +269,7 @@ export class ConversationService {
     }
 
     const expressions = extractLessonExpressions(lesson);
+    const listeningIntents = extractLessonListeningIntents(lesson);
     await this.aiQuota.assertAndConsume();
 
     let opening;
@@ -282,6 +284,7 @@ export class ConversationService {
         goalDescription: lesson.communicationTask.goalDescription,
         successCriteria: lesson.communicationTask.successCriteria,
         expressions,
+        listeningIntents,
       });
     } catch (error) {
       throw mapConversationAiError(error);
@@ -465,6 +468,7 @@ export class ConversationService {
         goalDescription: context.goalDescription,
         successCriteria: context.successCriteria,
         expressions: context.expressions,
+        listeningIntents: context.listeningIntents,
         scenarioTasks: context.scenarioTasks,
         history: session.turns.map((t) => ({
           speaker: t.speaker,

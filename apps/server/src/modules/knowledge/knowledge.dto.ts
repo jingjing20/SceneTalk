@@ -1,4 +1,8 @@
-import { ErrorCategory, KnowledgeMasteryState } from '@prisma/client';
+import {
+  ErrorCategory,
+  KnowledgeKind,
+  KnowledgeMasteryState,
+} from '@prisma/client';
 import { z } from 'zod';
 
 const optionalTrimmedString = (maxLength: number) =>
@@ -37,6 +41,7 @@ const optionalUuid = () =>
 export const listKnowledgeItemsQuerySchema = z.object({
   q: optionalTrimmedString(100),
   scenarioId: optionalUuid(),
+  kind: optionalEnum(KnowledgeKind),
   masteryState: optionalEnum(KnowledgeMasteryState),
   limit: optionalQueryInt(1, 100, 30),
   offset: optionalQueryInt(0, 100_000, 0),

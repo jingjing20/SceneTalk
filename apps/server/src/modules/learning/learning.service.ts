@@ -6,8 +6,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AssistanceLevel,
   ConversationSessionMode,
   ConversationSessionStatus,
+  EvidenceOutcome,
+  EvidenceSourceType,
+  KnowledgeKind,
   KnowledgeMasteryState,
   LessonMaterialStatus,
   LessonProgressStatus,
@@ -21,10 +25,13 @@ import {
   SpeechTranscriptionService,
   UploadedAudioFile,
 } from '../../ai/speech-transcription.service';
+import { isPrismaUniqueConstraintError } from '../../infra/prisma/prisma-errors';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { MasteryDerivationService } from '../review/mastery-derivation.service';
 import {
   generateMaterialSchema,
   shadowingCheckSchema,
+  submitListeningCheckSchema,
   updateProgressSchema,
 } from './learning.dto';
 import { HydratedLessonMaterialContent } from './lesson-material.executor';
@@ -32,6 +39,11 @@ import {
   LESSON_MATERIAL_QUEUE,
   LessonMaterialJobPayload,
 } from './lesson-material.queue';
+import {
+  ListeningOptionId,
+  parseStoredListeningJson,
+  PublicListeningIntentDto,
+} from './listening.types';
 import {
   compareShadowingTranscript,
   ShadowingTokenDto,
@@ -77,6 +89,31 @@ export interface GenerateMaterialResult {
   alreadyReady: boolean;
 }
 
+export interface ListeningCheckResponse {
+  evidenceId: string;
+  outcome: EvidenceOutcome;
+  correctOptionId: ListeningOptionId;
+  assistanceLevel: AssistanceLevel;
+  previousMasteryState: KnowledgeMasteryState;
+  newMasteryState: KnowledgeMasteryState;
+  nextReviewAt: string | null;
+}
+
+export interface SubmitListeningCheckResult {
+  alreadyExists: boolean;
+  data: ListeningCheckResponse;
+}
+
+interface StoredListeningCheckFeedback {
+  variantId?: string;
+  variantText?: string;
+  selectedOptionId?: ListeningOptionId;
+  correctOptionId?: ListeningOptionId;
+  previousMasteryState?: KnowledgeMasteryState;
+  newMasteryState?: KnowledgeMasteryState;
+  nextReviewAt?: string | null;
+}
+
 export interface ShadowingCheckResponse {
   targetText: string;
   transcript: string;
@@ -95,6 +132,7 @@ export class LearningService {
     private readonly prisma: PrismaService,
     private readonly aiQuota: AiQuotaService,
     private readonly speechTranscription: SpeechTranscriptionService,
+    private readonly masteryDerivation: MasteryDerivationService,
     @InjectQueue(LESSON_MATERIAL_QUEUE)
     private readonly materialQueue: Queue<LessonMaterialJobPayload>,
   ) {}
@@ -213,7 +251,9 @@ export class LearningService {
             content:
               latestMaterial.status === LessonMaterialStatus.succeeded &&
               latestMaterial.contentJson
-                ? (latestMaterial.contentJson as unknown as HydratedLessonMaterialContent)
+                ? this.sanitizeMaterialContent(
+                    latestMaterial.contentJson as unknown as HydratedLessonMaterialContent,
+                  )
                 : null,
             failureCode: latestMaterial.failureCode,
             failureMessage: latestMaterial.failureMessage,
@@ -473,6 +513,271 @@ export class LearningService {
       passedExam?.completedAt ?? null,
       nextStatus !== LessonProgressStatus.not_started,
     );
+  }
+
+  async submitListeningCheck(
+    userId: string,
+    lessonId: string,
+    body: unknown,
+  ): Promise<SubmitListeningCheckResult> {
+    this.assertUuidOrNotFound(lessonId);
+
+    const parsed = submitListeningCheckSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: parsed.error.issues.map((i) => i.message).join('; '),
+      });
+    }
+
+    const {
+      knowledgeItemId,
+      variantId,
+      selectedOptionId,
+      usedAssistance,
+      idempotencyKey,
+    } = parsed.data;
+
+    const lesson = await this.prisma.lesson.findFirst({
+      where: {
+        id: lessonId,
+        archivedAt: null,
+        path: { userId, scenario: { archivedAt: null } },
+      },
+      select: { id: true },
+    });
+    if (!lesson) {
+      throw new NotFoundException({
+        code: 'NOT_FOUND',
+        message: 'Lesson not found',
+      });
+    }
+
+    const item = await this.prisma.knowledgeItem.findFirst({
+      where: { id: knowledgeItemId, userId },
+      select: {
+        id: true,
+        kind: true,
+        meaningZh: true,
+        listeningJson: true,
+        masteryState: true,
+        nextReviewAt: true,
+        lessonLinks: {
+          where: { lessonId },
+          take: 1,
+          select: { id: true },
+        },
+      },
+    });
+    if (!item || item.lessonLinks.length === 0) {
+      throw new NotFoundException({
+        code: 'NOT_FOUND',
+        message: 'Listening intent not found in this lesson',
+      });
+    }
+
+    if (item.kind !== KnowledgeKind.listening_intent) {
+      throw new ConflictException({
+        code: 'KNOWLEDGE_KIND_MISMATCH',
+        message: '该知识点不是对方意图，无法提交听力理解作答',
+      });
+    }
+
+    const listening = parseStoredListeningJson(item.listeningJson);
+    if (!listening) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: 'Listening intent data is incomplete',
+      });
+    }
+
+    const variant = listening.variants.find((v) => v.id === variantId);
+    if (!variant) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: `Invalid variantId: ${variantId}`,
+      });
+    }
+
+    const selectedOption = listening.options.find(
+      (opt) => opt.id === selectedOptionId,
+    );
+    if (!selectedOption) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: `Invalid selectedOptionId: ${selectedOptionId}`,
+      });
+    }
+
+    const existing = await this.prisma.evidenceRecord.findUnique({
+      where: {
+        userId_knowledgeItemId_sourceType_idempotencyKey: {
+          userId,
+          knowledgeItemId: item.id,
+          sourceType: EvidenceSourceType.practice,
+          idempotencyKey,
+        },
+      },
+    });
+    if (existing) {
+      return {
+        alreadyExists: true,
+        data: this.mapStoredListeningCheck(
+          existing,
+          listening.correctOptionId,
+          item.masteryState,
+          item.nextReviewAt,
+        ),
+      };
+    }
+
+    const outcome =
+      selectedOptionId === listening.correctOptionId
+        ? EvidenceOutcome.pass
+        : EvidenceOutcome.fail;
+    const assistanceLevel = usedAssistance
+      ? AssistanceLevel.hint
+      : AssistanceLevel.none;
+    const baseFeedback = {
+      variantId: variant.id,
+      variantText: variant.text,
+      selectedOptionId,
+      selectedOptionTextZh: selectedOption.textZh,
+      correctOptionId: listening.correctOptionId,
+      overallFeedback: `听到：「${variant.text}」`,
+    };
+
+    try {
+      const saved = await this.prisma.$transaction(async (tx) => {
+        const createdEvidence = await tx.evidenceRecord.create({
+          data: {
+            userId,
+            lessonId,
+            knowledgeItemId: item.id,
+            idempotencyKey,
+            sourceType: EvidenceSourceType.practice,
+            assistanceLevel,
+            userAnswer: selectedOption.textZh,
+            outcome,
+            feedbackJson: baseFeedback as unknown as Prisma.InputJsonValue,
+          },
+        });
+
+        const masteryUpdate =
+          await this.masteryDerivation.recomputeKnowledgeItem(
+            tx,
+            userId,
+            item.id,
+          );
+
+        const previousMasteryState =
+          masteryUpdate?.previousMasteryState ?? item.masteryState;
+        const newMasteryState =
+          masteryUpdate?.newMasteryState ?? item.masteryState;
+        const nextReviewAtIso = masteryUpdate?.nextReviewAt
+          ? masteryUpdate.nextReviewAt.toISOString()
+          : null;
+
+        await tx.evidenceRecord.update({
+          where: { id: createdEvidence.id },
+          data: {
+            feedbackJson: {
+              ...baseFeedback,
+              previousMasteryState,
+              newMasteryState,
+              nextReviewAt: nextReviewAtIso,
+            } as unknown as Prisma.InputJsonValue,
+          },
+        });
+
+        return {
+          evidenceId: createdEvidence.id,
+          outcome,
+          correctOptionId: listening.correctOptionId,
+          assistanceLevel,
+          previousMasteryState,
+          newMasteryState,
+          nextReviewAt: nextReviewAtIso,
+        };
+      });
+
+      return { alreadyExists: false, data: saved };
+    } catch (error) {
+      if (isPrismaUniqueConstraintError(error)) {
+        const persisted = await this.prisma.evidenceRecord.findUnique({
+          where: {
+            userId_knowledgeItemId_sourceType_idempotencyKey: {
+              userId,
+              knowledgeItemId: item.id,
+              sourceType: EvidenceSourceType.practice,
+              idempotencyKey,
+            },
+          },
+        });
+        if (persisted) {
+          const latestItem = await this.prisma.knowledgeItem.findFirst({
+            where: { id: item.id, userId },
+            select: { masteryState: true, nextReviewAt: true },
+          });
+          return {
+            alreadyExists: true,
+            data: this.mapStoredListeningCheck(
+              persisted,
+              listening.correctOptionId,
+              latestItem?.masteryState ?? item.masteryState,
+              latestItem?.nextReviewAt ?? item.nextReviewAt,
+            ),
+          };
+        }
+      }
+      throw error;
+    }
+  }
+
+  private sanitizeMaterialContent(
+    content: HydratedLessonMaterialContent,
+  ): HydratedLessonMaterialContent {
+    const sanitizedIntents: PublicListeningIntentDto[] =
+      content.listeningIntents.map((intent) => ({
+        knowledgeItemId: intent.knowledgeItemId,
+        meaningZh: intent.meaningZh,
+        usageNote: intent.usageNote,
+        variants: intent.variants,
+        options: intent.options,
+        suggestedResponses: intent.suggestedResponses,
+      }));
+    return {
+      ...content,
+      listeningIntents: sanitizedIntents,
+    };
+  }
+
+  private mapStoredListeningCheck(
+    record: {
+      id: string;
+      outcome: EvidenceOutcome;
+      assistanceLevel: AssistanceLevel;
+      feedbackJson: unknown;
+    },
+    fallbackCorrectOptionId: ListeningOptionId,
+    fallbackMasteryState: KnowledgeMasteryState,
+    fallbackNextReviewAt: Date | null,
+  ): ListeningCheckResponse {
+    const fb = (record.feedbackJson ?? {}) as StoredListeningCheckFeedback;
+    return {
+      evidenceId: record.id,
+      outcome: record.outcome,
+      correctOptionId: fb.correctOptionId ?? fallbackCorrectOptionId,
+      assistanceLevel: record.assistanceLevel,
+      previousMasteryState: fb.previousMasteryState ?? fallbackMasteryState,
+      newMasteryState: fb.newMasteryState ?? fallbackMasteryState,
+      nextReviewAt:
+        fb.nextReviewAt !== undefined
+          ? fb.nextReviewAt
+          : fallbackNextReviewAt
+            ? fallbackNextReviewAt.toISOString()
+            : null,
+    };
   }
 
   private async enqueueMaterialJob(materialId: string): Promise<void> {

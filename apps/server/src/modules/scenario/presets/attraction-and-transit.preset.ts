@@ -27,7 +27,7 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
         successCriteria: '清楚说出购票张数与类型，听懂工作人员关于入场时段、特展加价和导览押金的说明',
       },
       material: {
-        lessonOverview: '去海外博物馆、展望台或历史景点时，票种常常分普通票、特展票、分时段入场票。本课教你用 11 条地道表达轻松买票、问优惠、租中文语音导览并确认入场注意事项。',
+        lessonOverview: '去海外博物馆、展望台或历史景点时，票种常常分普通票、特展票、分时段入场票。本课整理了高频开口表达与 4 类售票员常见回应，帮你轻松买票、问优惠、租中文语音导览并确认入场规定。',
         groups: [
           {
             title: '买票、优惠与套票确认',
@@ -50,15 +50,6 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 usageNote: 'general admission 是博物馆“常规展普通票”的标准术语，很多特展（special exhibition）需要额外加钱。',
                 exampleEn: 'Quick question—does general admission include the special exhibition upstairs?',
                 exampleZh: '顺便问一下，普通门票包含楼上的特展吗？',
-              },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'The next available entry slot is at 2:30 p.m.',
-                meaningZh: '下一场可预约的入场时段是下午 2 点半。',
-                usageNote: 'entry slot / timed entry 指“分时段入场”，热门景点现场买票常需要选一个具体入场时间。',
-                exampleEn: 'We are busy today, so the next available entry slot is at 2:30 p.m.',
-                exampleZh: '今天人比较多，下一场可入场时段是下午 2 点半。',
               },
               {
                 role: 'speaking',
@@ -85,15 +76,6 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 exampleZh: '我们可以顺便租两台中文语音导览吗？',
               },
               {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Audio guides are five dollars each and you can pick them up right past security.',
-                meaningZh: '语音导览每台五美元，过了安检就能领取。',
-                usageNote: 'past security 表示“过了安检之后”。注意有时需要留证件或小额押金。',
-                exampleEn: 'Yes, audio guides are five dollars each—you can pick them up right past security.',
-                exampleZh: '有的，语音导览每台五美元，过完安检就能领。',
-              },
-              {
                 role: 'speaking',
                 usageSlot: 'sentence',
                 english: 'Do I need to check my backpack?',
@@ -101,15 +83,6 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 usageNote: '博物馆里 check a bag / coat 不是“检查”，而是“存包/存外套”（在 cloakroom / coat check 存包处）。',
                 exampleEn: 'My backpack is a bit large—do I need to check it before going in?',
                 exampleZh: '我这个双肩包有点大，进去之前需要寄存吗？',
-              },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Yes, large backpacks have to go in the free lockers over on your left.',
-                meaningZh: '是的，大双肩包需要存到左边免费的储物柜里。',
-                usageNote: 'locker 是自助储物柜，有时需要投一枚硬币（退柜返还）。',
-                exampleEn: 'Yes, large backpacks have to go in the free lockers over on your left.',
-                exampleZh: '是的，大背包请存到左手边的免费储物柜里。',
               },
             ],
           },
@@ -127,22 +100,156 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 exampleZh: '不好意思，主展厅里面允许拍照吗？',
               },
               {
-                role: 'listening',
+                role: 'speaking',
                 usageSlot: 'sentence',
-                english: 'Photos are fine in the main hall, just no flash and no tripods.',
-                meaningZh: '主大厅可以拍照，但不要开闪光灯，也不能用三脚架。',
-                usageNote: 'flash 是闪光灯，tripod 是三脚架，selfie stick 是自拍杆，都是展馆常见禁用项。',
-                exampleEn: 'Photos are fine in most rooms, just no flash and no tripods please.',
-                exampleZh: '大部分展厅都可以拍照，请不要开闪光灯，也不要用三脚架。',
+                english: 'Is re-entry allowed with this ticket?',
+                meaningZh: '凭这张票出去后还能再次入场吗？',
+                usageNote: '逛大型博物馆或景区时，中午出去吃饭前问清楚是否允许 re-entry（再次入园）非常实用。',
+                exampleEn: 'If we step out for lunch, is re-entry allowed with this ticket?',
+                exampleZh: '如果我们出去吃午饭，凭这张票还能再进来吗？',
               },
               {
                 role: 'speaking',
                 usageSlot: 'sentence',
                 english: 'What time do you close today?',
                 meaningZh: '请问今天几点闭馆？',
-                usageNote: '也可以问 Is re-entry allowed?（出去后还能凭票再次入场吗？），安排午饭和行程很实用。',
-                exampleEn: 'Thanks! What time do you close today, and is re-entry allowed?',
-                exampleZh: '谢谢！今天几点闭馆，另外出去后还能再进来吗？',
+                usageNote: '也可以顺便留意 last entry（最晚入场时间），通常比正式闭馆早 30 到 45 分钟。',
+                exampleEn: 'Thanks! What time do you close today, and when is the last entry?',
+                exampleZh: '谢谢！今天几点闭馆，最晚几点停止入场？',
+              },
+            ],
+          },
+        ],
+        listeningIntents: [
+          {
+            meaningZh: '下一场可入场时段是下午两点半',
+            usageNote: '听到分时段入场提示时，先核对行程是否来得及，合适就确认购票，不合适再问更早或更晚的场次。',
+            variants: [
+              {
+                text: 'The next available entry slot is at 2:30 p.m.',
+                style: 'standard',
+              },
+              {
+                text: 'Next open time to get in is two-thirty.',
+                style: 'casual',
+              },
+              {
+                text: 'Our earliest remaining admission window opens at half past two.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '今天的门票已经全部售罄',
+              '下午两点半之后将停止售票',
+              '特展厅目前临时关闭维护',
+            ],
+            suggestedResponses: [
+              {
+                en: '2:30 works great, thank you.',
+                zh: '两点半很合适，谢谢。',
+              },
+              {
+                en: 'Is there anything earlier than 2:30?',
+                zh: '请问有比两点半更早的场次吗？',
+              },
+            ],
+          },
+          {
+            meaningZh: '语音导览每台五美元，过安检后领取',
+            usageNote: '确认价格与领取位置后，直接告知需要几台，并顺便留意是否需要留证件或押金。',
+            variants: [
+              {
+                text: 'Audio guides are five dollars each and you can pick them up right past security.',
+                style: 'standard',
+              },
+              {
+                text: 'They are five bucks apiece—just grab yours right after the bag check.',
+                style: 'casual',
+              },
+              {
+                text: 'Headset rentals cost $5 per device at the counter beyond the screening area.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '语音导览免费但需要押护照',
+              '目前中文导览设备已经全部借出',
+              '语音导览只能在官网提前预订',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Great, let us add two audio guides, please.',
+                zh: '好的，请再加两台语音导览。',
+              },
+              {
+                en: 'Do I need to leave an ID for the audio guide?',
+                zh: '租语音导览需要押证件吗？',
+              },
+            ],
+          },
+          {
+            meaningZh: '大双肩包必须存到左边免费储物柜',
+            usageNote: '听到存包要求时，先确认储物柜位置和是否需要硬币或押金，再把贵重物品随身带走。',
+            variants: [
+              {
+                text: 'Large backpacks have to go in the free lockers over on your left.',
+                style: 'standard',
+              },
+              {
+                text: 'Big bags have to stay in those free lockers just to your left.',
+                style: 'casual',
+              },
+              {
+                text: 'Oversized rucksacks must be stored in the complimentary cubbies off to your left.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '所有随身包袋都必须付费寄存',
+              '储物柜已满，请把包寄存在前台',
+              '双肩包可以直接背进所有展厅',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Got it, do the lockers need a coin?',
+                zh: '明白了，储物柜需要投币吗？',
+              },
+              {
+                en: 'Thanks, I will drop my backpack off right now.',
+                zh: '谢谢，我这就去把双肩包存了。',
+              },
+            ],
+          },
+          {
+            meaningZh: '主大厅可以拍照但禁用闪光灯和三脚架',
+            usageNote: '确认拍照限制后，进馆前先关掉手机闪光灯并收好支架，遇到特展厅再留意门口标志。',
+            variants: [
+              {
+                text: 'Photos are fine in the main hall, just no flash and no tripods.',
+                style: 'standard',
+              },
+              {
+                text: 'Feel free to snap pictures in the main area—just keep the flash off and skip the tripod.',
+                style: 'casual',
+              },
+              {
+                text: 'Camera use is welcome inside the central gallery, provided you disable bright lights and leave stands behind.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '全馆所有区域都禁止拍照录像',
+              '展厅内拍照需要额外购买摄影许可',
+              '只有特展厅允许使用手机拍照',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Understood, I will turn off my flash.',
+                zh: '明白，我会关掉闪光灯的。',
+              },
+              {
+                en: 'Got it, thanks for letting me know.',
+                zh: '明白了，谢谢提醒。',
               },
             ],
           },
@@ -235,7 +342,7 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
         successCriteria: '能根据停留天数咨询交通卡/单程票，听懂线路颜色、终点站方向与换乘指引',
       },
       material: {
-        lessonOverview: '第一次坐海外地铁，最懵的往往是该买单程票、一日通票还是直接刷银行卡，以及看不明白站台方向。本课用 11 条高频表达帮你一次打通买卡、充值、查线路与换乘。',
+        lessonOverview: '第一次坐海外地铁，最懵的往往是该买单程票、一日通票还是直接刷银行卡，以及看不明白站台方向。本课整理了高频开口表达与 4 类站务员常见指引，帮你一次打通买卡、充值、查线路与换乘。',
         groups: [
           {
             title: '买交通卡、通票与充值',
@@ -268,15 +375,6 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 exampleEn: 'Hi, could I top up this transit card with twenty dollars, please?',
                 exampleZh: '你好，可以帮这张交通卡充值 20 美元吗？',
               },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'A 72-hour pass covers both the subway and local buses.',
-                meaningZh: '72 小时通票同时包含地铁和市内公交。',
-                usageNote: 'cover 表示“覆盖、包含”。可以顺便追问是否包含机场快线（airport express）。',
-                exampleEn: 'A 72-hour pass covers both the subway and local buses, and it starts on your first tap.',
-                exampleZh: '72 小时通票地铁和公交都能坐，从第一次刷卡开始计时。',
-              },
             ],
           },
           {
@@ -301,24 +399,6 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 exampleEn: 'Quick check—does this train go toward the harbor?',
                 exampleZh: '快速确认一下，这趟车是往港口方向开的吗？',
               },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Take the Blue Line northbound for four stops.',
-                meaningZh: '坐蓝线往北方向坐四站。',
-                usageNote: '海外地铁常用方向词：northbound/southbound/eastbound/westbound（北/南/东/西行）或终点站名标注方向。',
-                exampleEn: 'Take the Blue Line northbound for four stops, and get off at Park Square.',
-                exampleZh: '坐蓝线北行四站，在公园广场站下车。',
-              },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'You are on the wrong platform—you need the one across the tracks.',
-                meaningZh: '您走错站台了，需要去铁轨对面那个站台。',
-                usageNote: 'platform 是站台。听到 wrong platform 别慌，看指示牌走过街通道或天桥换到对面就行。',
-                exampleEn: 'Careful—you are on the wrong platform for downtown. Go downstairs to platform 2.',
-                exampleZh: '注意哦，去市中心您走错站台了，下楼去 2 号站台。',
-              },
             ],
           },
           {
@@ -335,13 +415,13 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 exampleZh: '我一直坐蓝线就行，还是中途需要换乘？',
               },
               {
-                role: 'listening',
+                role: 'speaking',
                 usageSlot: 'sentence',
-                english: 'Transfer to the Green Line at Central Station—just follow the green signs.',
-                meaningZh: '在中央站换乘绿线，跟着绿色指示牌走就行。',
-                usageNote: 'follow the ... signs（跟着某某颜色/文字的标志走）是车站里最高频的指路提示。',
-                exampleEn: 'Get off at Central Station and transfer to the Green Line—just follow the green signs.',
-                exampleZh: '在中央站下车换绿线，顺着绿色牌子走就行。',
+                english: 'How many stops is it from here?',
+                meaningZh: '从这里坐过去还有几站？',
+                usageNote: '上车前或车厢里快速确认站数，配合线路图默数就不怕听漏报站坐过头。',
+                exampleEn: 'Excuse me, how many stops is it from here to Central Station?',
+                exampleZh: '不好意思，从这里到中央站还有几站？',
               },
               {
                 role: 'speaking',
@@ -351,6 +431,140 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 usageNote: '有的地铁按里程计费必须出站再刷一次（tap out），忘记刷会被扣全程最高票价；有的（如纽约）只进站刷一次。',
                 exampleEn: 'Just to be sure—do we need to tap out when we exit?',
                 exampleZh: '确认一下，我们出站的时候也需要刷卡吗？',
+              },
+            ],
+          },
+        ],
+        listeningIntents: [
+          {
+            meaningZh: '72小时通票同时包含地铁和市内公交',
+            usageNote: '听清适用范围后，可顺便确认从首次刷卡计时还是按自然日算，以及是否包含机场快线。',
+            variants: [
+              {
+                text: 'A 72-hour pass covers both the subway and local buses.',
+                style: 'standard',
+              },
+              {
+                text: 'The three-day card gets you on the metro and city buses.',
+                style: 'casual',
+              },
+              {
+                text: 'With a three-day travel ticket, underground trains and neighborhood shuttles are included.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '通票仅限乘坐地铁，公交需另买票',
+              '这张通票必须当天用完，不可跨天',
+              '三日通票已经包含机场特快列车',
+            ],
+            suggestedResponses: [
+              {
+                en: 'That sounds great—let us get two 72-hour passes, please.',
+                zh: '听起来不错，请给我们来两张72小时通票。',
+              },
+              {
+                en: 'Does it start from the first time I tap it?',
+                zh: '它是从我第一次刷卡开始计时的吗？',
+              },
+            ],
+          },
+          {
+            meaningZh: '坐蓝线往北方向坐四站',
+            usageNote: '听清线路颜色、行驶方向和站数，上车后对照车厢线路图默数四站准备下车。',
+            variants: [
+              {
+                text: 'Take the Blue Line northbound for four stops.',
+                style: 'standard',
+              },
+              {
+                text: 'Hop on the northbound Blue Line and ride it four stations.',
+                style: 'casual',
+              },
+              {
+                text: 'Board the blue train heading north and get off after four stations.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '坐蓝线往南方向坐到终点站',
+              '蓝线今天停运，需要改乘接驳公交',
+              '坐四站后不用下车，直接继续往前坐',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Blue Line northbound, four stops—got it, thanks!',
+                zh: '蓝线往北坐四站，明白了，谢谢！',
+              },
+              {
+                en: 'Which platform is the northbound Blue Line on?',
+                zh: '请问蓝线北行在几号站台？',
+              },
+            ],
+          },
+          {
+            meaningZh: '走错站台了，需要去铁轨对面那个站台',
+            usageNote: '别急着上眼前这班车，按站内通道、扶梯或天桥标识走到对面站台再核对方向牌。',
+            variants: [
+              {
+                text: 'You are on the wrong platform—you need the one across the tracks.',
+                style: 'standard',
+              },
+              {
+                text: 'Oops, wrong side—head over to the platform on the other side.',
+                style: 'casual',
+              },
+              {
+                text: 'This boarding area goes the opposite way; cross the footbridge to the facing bay.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '这个站台正在维修，请改去地面坐公交',
+              '刚才那班车已经开走了，原地等下一班',
+              '您站对了站台，只是需要往前走到车头',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Good thing I asked—thank you so much!',
+                zh: '幸好问了一句，太感谢了！',
+              },
+              {
+                en: 'Do I take the stairs down to cross over?',
+                zh: '我需要下楼梯才能走到对面吗？',
+              },
+            ],
+          },
+          {
+            meaningZh: '在中央站换乘绿线，跟着绿色标志走',
+            usageNote: '下车后别出闸机，直接抬头寻找绿色换乘指示牌，顺着箭头走就能到绿线站台。',
+            variants: [
+              {
+                text: 'Transfer to the Green Line at Central Station—just follow the green signs.',
+                style: 'standard',
+              },
+              {
+                text: 'Switch to the Green Line at Central and stick to the green arrows.',
+                style: 'casual',
+              },
+              {
+                text: 'Switch onto the green route at Central by watching for the matching directional boards.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '绿线需要在中央站先出站重新买票',
+              '坐到中央站就是终点，不用再换乘',
+              '换乘通道临时关闭，要从地面绕行',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Transfer at Central and follow the green signs—super clear, thanks!',
+                zh: '在中央站换乘并跟着绿色标志走，很清楚，谢谢！',
+              },
+              {
+                en: 'Is the transfer inside the fare gates?',
+                zh: '换乘是在闸机里面直接走吗？',
               },
             ],
           },
@@ -443,7 +657,7 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
         successCriteria: '准确区分单程/往返票与自由席/指定席，听懂站台、车厢与晚点改签说明',
       },
       material: {
-        lessonOverview: '欧洲和日本城际旅行几乎离不开火车。本课围绕买单程/往返票、问是不是直达车、确认站台和是否需要提前打票，以及遇到晚点怎么办，整理了 11 条救场高频表达。',
+        lessonOverview: '欧洲和日本城际旅行几乎离不开火车。本课围绕买单程/往返票、问是不是直达车、确认站台和打票规则，以及应对晚点改乘，整理了高频开口表达与 4 类车站常见回应。',
         groups: [
           {
             title: '买票、往返与座位偏好',
@@ -466,15 +680,6 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 usageNote: '问清楚有没有中途换乘以及留了多少分钟换乘时间，拖着大箱子时尤其重要。',
                 exampleEn: 'Does the 10:15 go straight there—is it a direct train, or do I need to change?',
                 exampleZh: '10 点 15 这班是直达的吗，还是中途要换车？',
-              },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'It is a direct train, and the journey takes about an hour.',
-                meaningZh: '是直达列车，车程大约一小时。',
-                usageNote: 'journey 指这一趟行程耗时，也可以听懂 It takes about 55 minutes.',
-                exampleEn: 'Yes, it is a direct train, and the journey takes about an hour.',
-                exampleZh: '是的，直达车，车程大约一个小时。',
               },
               {
                 role: 'speaking',
@@ -501,13 +706,13 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 exampleZh: '不好意思，10 点 15 开往牛津的火车从几号站台出发？',
               },
               {
-                role: 'listening',
+                role: 'speaking',
                 usageSlot: 'sentence',
-                english: 'The platform will be announced on the departure board about ten minutes before.',
-                meaningZh: '站台号会在发车前十分钟左右在出发大屏上公布。',
-                usageNote: 'departure board 是出发信息显示屏，记得盯着看你的车次号或目的地。',
-                exampleEn: 'It is not posted yet—the platform will be announced on the departure board about ten minutes before.',
-                exampleZh: '还没公布呢，大约发车前十分钟会在出发大屏上显示站台。',
+                english: 'Does this train stop at Oxford?',
+                meaningZh: '这趟火车停靠牛津站吗？',
+                usageNote: '上车前在车门边向乘务员或乘客做最后确认，避免误乘同站台但不停该站的快车。',
+                exampleEn: 'Excuse me, quick check—does this train stop at Oxford?',
+                exampleZh: '不好意思，快速确认一下，这趟车停牛津站吗？',
               },
               {
                 role: 'speaking',
@@ -525,15 +730,6 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
             sortOrder: 3,
             expressions: [
               {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'The 10:15 service is delayed by about twenty minutes.',
-                meaningZh: '10 点 15 分的列车晚点约二十分钟。',
-                usageNote: '广播和工作人员常把“这一班车”叫 service，delayed by... 表示晚点多久。',
-                exampleEn: 'Sorry folks, the 10:15 service to Oxford is delayed by about twenty minutes.',
-                exampleZh: '抱歉各位，10 点 15 开往牛津的车次晚点约二十分钟。',
-              },
-              {
                 role: 'speaking',
                 usageSlot: 'sentence',
                 english: 'Can I take the next train with this same ticket?',
@@ -543,15 +739,6 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 exampleZh: '既然晚点了，我能用同一张票坐下一班车吗？',
               },
               {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Yes, your ticket is valid on any off-peak train today.',
-                meaningZh: '可以，您的车票今天任意非高峰班次都有效。',
-                usageNote: 'off-peak 指非早晚高峰时段（通常上午 9:30 以后），票价便宜且弹性大。',
-                exampleEn: 'No worries—your ticket is valid on any off-peak train today.',
-                exampleZh: '别担心，您的车票今天任意非高峰列车都能用。',
-              },
-              {
                 role: 'speaking',
                 usageSlot: 'sentence',
                 english: 'Excuse me, I think this might be my reserved seat.',
@@ -559,6 +746,140 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 usageNote: '上车发现别人坐了自己的指定席时，用 I think this might be... 配合出示车票，礼貌又不尴尬。',
                 exampleEn: 'Excuse me, I think 14A might be my reserved seat—let me double-check my car number.',
                 exampleZh: '不好意思，14A 好像是我订的座位——我再核对一下车厢号。',
+              },
+            ],
+          },
+        ],
+        listeningIntents: [
+          {
+            meaningZh: '这是直达列车，车程大约一小时',
+            usageNote: '确认不用换乘且耗时符合安排后，接着确认选座要求、票价或发车站台即可。',
+            variants: [
+              {
+                text: 'It is a direct train, and the journey takes about an hour.',
+                style: 'standard',
+              },
+              {
+                text: 'Yep, goes straight through—takes around sixty minutes.',
+                style: 'casual',
+              },
+              {
+                text: 'No transfers needed; you will arrive roughly sixty minutes after departure.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '中途必须换乘一次，全程约两小时',
+              '今天没有直达车，只能改坐长途巴士',
+              '这班车已经满员，要等一小时后那班',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Great, I will take that one, please.',
+                zh: '太好了，那我就买这班吧。',
+              },
+              {
+                en: 'Perfect—do I need a seat reservation for it?',
+                zh: '太好了，这班车需要提前订座吗？',
+              },
+            ],
+          },
+          {
+            meaningZh: '站台号会在发车前十分钟左右在大屏公布',
+            usageNote: '听到还没公布站台不要慌，先在候车大厅能看到出发大屏的位置等，盯紧车次号和目的地。',
+            variants: [
+              {
+                text: 'The platform will be announced on the departure board about ten minutes before.',
+                style: 'standard',
+              },
+              {
+                text: 'Keep an eye on the screens—they usually post the track ten minutes out.',
+                style: 'casual',
+              },
+              {
+                text: 'Track numbers appear on the overhead schedule shortly prior to boarding.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '该车次临时取消，请到窗口办理退票',
+              '发车前十分钟会关闭检票闸机',
+              '所有城际列车固定从十号站台发车',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Got it, I will watch the departure board.',
+                zh: '明白了，我会盯着出发大屏看的。',
+              },
+              {
+                en: 'Thanks! Do I need to validate my ticket before going through?',
+                zh: '谢谢！进站前需要先把车票打孔验证吗？',
+              },
+            ],
+          },
+          {
+            meaningZh: '10点15分的列车晚点约二十分钟',
+            usageNote: '听到晚点通知时，先确认是否影响后续衔接，并询问能不能凭原票改坐更早发车的其他班次。',
+            variants: [
+              {
+                text: 'The 10:15 service is delayed by about twenty minutes.',
+                style: 'standard',
+              },
+              {
+                text: 'Heads up—the 10:15 train is running around twenty minutes behind.',
+                style: 'casual',
+              },
+              {
+                text: 'Expect a hold-up; the quarter-past-ten train is pushed back around twenty minutes.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '10点15分的列车已提前二十分钟发车',
+              '10点15分的班次因故障已经取消',
+              '您的车票过期了，需要补差价换票',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Oh, thanks for the heads-up! Can I take an earlier train with this ticket?',
+                zh: '哦，谢谢提醒！我可以凭这张票改坐更早的一班吗？',
+              },
+              {
+                en: 'No problem, will it still leave from the same platform?',
+                zh: '没关系，它还是在原来的站台发车吗？',
+              },
+            ],
+          },
+          {
+            meaningZh: '您的车票今天任意非高峰班次都有效',
+            usageNote: '确认车票灵活可用后，挑一班正点且时间合适的非高峰车次上车，留意避开被预订的座位。',
+            variants: [
+              {
+                text: 'Yes, your ticket is valid on any off-peak train today.',
+                style: 'standard',
+              },
+              {
+                text: 'Sure, you can hop on whichever off-peak train works for you today.',
+                style: 'casual',
+              },
+              {
+                text: 'Feel free to board a later non-rush-hour departure without buying a new pass.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '这张票仅限原定车次，改签需要手续费',
+              '非高峰票今天已经停止使用，请补全价',
+              '您可以免费升级到头等车厢乘坐',
+            ],
+            suggestedResponses: [
+              {
+                en: 'That is a relief! Which train leaves next?',
+                zh: '那就放心了！请问下一班车几点发？',
+              },
+              {
+                en: 'Awesome, I will catch the 10:25 train instead.',
+                zh: '太棒了，那我改坐10点25那班。',
               },
             ],
           },
@@ -651,7 +972,7 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
         successCriteria: '听懂直行、拐弯、红绿灯与地标指路表达，准确告知司机地址、付款方式和下车位置',
       },
       material: {
-        lessonOverview: '手机导航偶尔飘移、或者提着行李打车怕沟通不清下车点，这时几句简短精准的问路与打车英语能立刻让你从容很多。本课汇总 11 条最高频的街头问路与乘车表达。',
+        lessonOverview: '手机导航偶尔飘移、或者提着行李打车怕沟通不清下车点，这时几句简短精准的问路与打车英语能立刻让你从容很多。本课汇总高频街头问路与打车开口表达，以及 4 类路人与司机常见回应。',
         groups: [
           {
             title: '街头礼貌问路与核对方向',
@@ -676,22 +997,13 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 exampleZh: '谢谢！大概从这儿走过去要多久？',
               },
               {
-                role: 'listening',
+                role: 'speaking',
                 usageSlot: 'sentence',
-                english: 'Go straight for two blocks, then turn left at the traffic light.',
-                meaningZh: '直走两个街区，然后在红绿灯处左转。',
-                usageNote: '最经典的指路句型：go straight（直走）、turn left/right（左/右转）、at the traffic light（在红绿灯口）。',
-                exampleEn: 'You are close! Go straight for two blocks, then turn left at the traffic light.',
-                exampleZh: '很近了！直走两个街区，在红绿灯那里左转。',
-              },
-              {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'You will see a big coffee shop on the corner—you cannot miss it.',
-                meaningZh: '你会在拐角看到一家很大的咖啡店，绝对不会错过的。',
-                usageNote: 'You cannot miss it 是英语母语者指路时的口头禅，意思是“目标很显眼，一眼就能看到”。',
-                exampleEn: 'Keep walking past the park and you will see the entrance on your right—you cannot miss it.',
-                exampleZh: '走过公园就会在右手边看到入口，很显眼绝不会错过。',
+                english: 'Could you point me toward the nearest taxi stand?',
+                meaningZh: '请问能给我指一下最近的出租车候客点吗？',
+                usageNote: '在欧洲或日本很多街头不能随便扬招，去正规 taxi stand（出租车候客站）排队打车最省心。',
+                exampleEn: 'Since it is raining, could you point me toward the nearest taxi stand?',
+                exampleZh: '既然下雨了，能告诉我最近的出租车候客点怎么走吗？',
               },
             ],
           },
@@ -718,15 +1030,6 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 exampleZh: '出发前问一下，可以刷卡吗，还是只收现金？',
               },
               {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Cards are totally fine. Traffic is a bit heavy, so it might take about twenty minutes.',
-                meaningZh: '刷卡完全没问题。现在路上有点堵，大概要二十分钟。',
-                usageNote: 'traffic is heavy 表示堵车，提前有个心理预期。',
-                exampleEn: 'Cards are fine! Traffic is a bit heavy right now, so it should take about twenty minutes.',
-                exampleZh: '可以刷卡！现在有点堵车，大概需要二十分钟。',
-              },
-              {
                 role: 'speaking',
                 usageSlot: 'sentence',
                 english: 'Could we put the suitcase in the trunk?',
@@ -751,15 +1054,6 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 exampleZh: '停在正门就行，或者如果不方便，在前面拐角放我下车也可以。',
               },
               {
-                role: 'listening',
-                usageSlot: 'sentence',
-                english: 'Here we are! That comes to 18 dollars and 50 cents.',
-                meaningZh: '到啦！车费一共 18 美元 50 美分。',
-                usageNote: 'Here we are 表示到达目的地，That comes to... 是“总计多少钱”的地道说法。',
-                exampleEn: 'Here we are—Harbor View Hotel! That comes to 18 dollars and 50 cents.',
-                exampleZh: '到啦，Harbor View 酒店！一共 18.5 美元。',
-              },
-              {
                 role: 'speaking',
                 usageSlot: 'sentence',
                 english: 'Could I get a receipt, please? Thank you for the ride!',
@@ -767,6 +1061,140 @@ export const ATTRACTION_AND_TRANSIT_PRESET: ScenarioPresetBundle = {
                 usageNote: '需要报销时要 receipt；下车顺口说 Thank you for the ride!（谢谢这趟车）非常地道，也别忘了检查后备箱行李。',
                 exampleEn: 'Keep the change—and could I get a receipt, please? Thank you for the ride!',
                 exampleZh: '零钱不用找了，能给我张收据吗？谢谢送我过来！',
+              },
+            ],
+          },
+        ],
+        listeningIntents: [
+          {
+            meaningZh: '直走两个街区，然后在红绿灯处左转',
+            usageNote: '听完路线后简短复述一遍关键动作确认无误，然后顺口问一下步行大概要多久。',
+            variants: [
+              {
+                text: 'Go straight for two blocks, then turn left at the traffic light.',
+                style: 'standard',
+              },
+              {
+                text: 'Keep going two blocks ahead and make a left at the light.',
+                style: 'casual',
+              },
+              {
+                text: 'Walk ahead past a couple of intersections, then take a left beside the crossing signal.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '您走反了，需要掉头往回走两个街区',
+              '前方修路封道，必须绕到后面小巷',
+              '过马路后直接右转就能看到入口',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Straight two blocks and left at the light—got it, thanks!',
+                zh: '直走两个街区在红绿灯左转，明白了，谢谢！',
+              },
+              {
+                en: 'Thanks so much! Roughly how long does it take on foot?',
+                zh: '非常感谢！步行大概需要多久？',
+              },
+            ],
+          },
+          {
+            meaningZh: '拐角有家大咖啡店，很显眼绝不会错过',
+            usageNote: '记住对方提到的显眼地标名称与方位，走到附近时直接找这个地标比盯地图更快。',
+            variants: [
+              {
+                text: 'You will see a big coffee shop on the corner—you cannot miss it.',
+                style: 'standard',
+              },
+              {
+                text: 'There is a huge cafe right on the corner—super easy to spot.',
+                style: 'casual',
+              },
+              {
+                text: 'Look out for a prominent espresso bar sitting at the junction; it stands right out.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '拐角那家咖啡店已经关门搬走了',
+              '入口藏在小巷深处，不太容易找到',
+              '建议在咖啡店门口等公交车过去',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Awesome, I will look out for the coffee shop. Thanks!',
+                zh: '太好了，我会留意那家咖啡店的。谢谢！',
+              },
+              {
+                en: 'Is the entrance right next to the coffee shop?',
+                zh: '入口就在那家咖啡店旁边吗？',
+              },
+            ],
+          },
+          {
+            meaningZh: '可以刷卡，现在路上有点堵大概要二十分钟',
+            usageNote: '确认能刷卡并了解预计车程后，如果不赶时间就礼貌回应没关系，赶时间再询问能否走快一点的路。',
+            variants: [
+              {
+                text: 'Cards are totally fine. Traffic is a bit heavy, so it might take about twenty minutes.',
+                style: 'standard',
+              },
+              {
+                text: 'Card works great. Roads are kinda backed up, so probably twenty minutes.',
+                style: 'casual',
+              },
+              {
+                text: 'Electronic payment is welcome, though road congestion will stretch the ride to around twenty minutes.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '刷卡机坏了，这趟车只能付现金',
+              '现在一路畅通，五分钟左右就能到达',
+              '堵车太严重，司机建议您改乘地铁',
+            ],
+            suggestedResponses: [
+              {
+                en: 'No problem at all, thanks for letting me know.',
+                zh: '完全没问题，谢谢告知。',
+              },
+              {
+                en: 'That is fine—I am not in a rush.',
+                zh: '没关系的，我不赶时间。',
+              },
+            ],
+          },
+          {
+            meaningZh: '目的地到了，车费一共18美元50美分',
+            usageNote: '核对金额后拿出卡片或现金结账，如需报销记得要收据，下车前别忘了后备箱里的行李。',
+            variants: [
+              {
+                text: 'Here we are! That comes to 18 dollars and 50 cents.',
+                style: 'standard',
+              },
+              {
+                text: 'All set, we made it—total is eighteen-fifty.',
+                style: 'casual',
+              },
+              {
+                text: 'We have reached your stop, and the meter shows eighteen and a half bucks.',
+                style: 'paraphrase',
+              },
+            ],
+            distractorsZh: [
+              '前方禁止停车，需要往前多开两个路口',
+              '计价器故障，这趟车统一收三十美元',
+              '您给的卡刷不过，请换另一张卡试试',
+            ],
+            suggestedResponses: [
+              {
+                en: 'Here is my card. Could I get a receipt, please?',
+                zh: '这是我的卡，可以给我一张收据吗？',
+              },
+              {
+                en: 'Thanks for the ride! Could you pop the trunk for my suitcase?',
+                zh: '谢谢送我过来！能帮我开一下后备箱拿行李吗？',
               },
             ],
           },
