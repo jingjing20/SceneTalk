@@ -8,6 +8,7 @@ class ReviewQueueListView extends StatelessWidget {
     required this.queue,
     required this.showMasteredSection,
     required this.onRefresh,
+    required this.onStartDailySession,
     required this.onStartReviewList,
     required this.onToggleMasteredSection,
   });
@@ -15,28 +16,38 @@ class ReviewQueueListView extends StatelessWidget {
   final ReviewQueueData queue;
   final bool showMasteredSection;
   final Future<void> Function() onRefresh;
+  final VoidCallback onStartDailySession;
   final ValueChanged<List<ReviewQueueItemData>> onStartReviewList;
   final VoidCallback onToggleMasteredSection;
 
   @override
   Widget build(BuildContext context) {
+    final plan = queue.dailyPlan;
+    final hasSessionBatch = plan.sessionItemIds.isNotEmpty;
+
     return RefreshIndicator(
       color: AppColors.brandPrimary,
       onRefresh: onRefresh,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
         children: [
+          _DailyProgressBanner(plan: plan),
+          const SizedBox(height: 12),
           _ReviewStatsGrid(stats: queue.stats),
           const SizedBox(height: 16),
-          if (queue.dueItems.isNotEmpty) ...[
+          if (queue.dueItems.isNotEmpty && hasSessionBatch) ...[
             FilledButton.icon(
-              onPressed: () => onStartReviewList(queue.dueItems),
+              onPressed: onStartDailySession,
               icon: const Icon(Icons.play_arrow_rounded, size: 20),
-              label: Text('开始本轮复习（共 ${queue.dueItems.length} 条）'),
+              label: Text(
+                plan.goalMet
+                    ? '继续加练（本批 ${plan.sessionItemIds.length} 题）'
+                    : '开始今日复习（${plan.sessionItemIds.length} 题）',
+              ),
             ),
             const SizedBox(height: 20),
             const Text(
-              '待复习表达（按薄弱优先级排序）',
+              '待复习队列（按薄弱优先级排序）',
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
@@ -155,6 +166,87 @@ class ReviewQueueListView extends StatelessWidget {
                 ),
               ),
             ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DailyProgressBanner extends StatelessWidget {
+  const _DailyProgressBanner({required this.plan});
+
+  final DailyReviewPlanData plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeBg =
+        plan.goalMet ? AppColors.successBg : AppColors.brandPrimarySoft;
+    final badgeInk =
+        plan.goalMet ? AppColors.successInk : AppColors.brandPrimary;
+    final statusLabel = plan.goalMet
+        ? (plan.totalDueCount == 0 ? '今日已清空' : '今日目标已达成')
+        : '还差 ${plan.remainingLimit} 条达标';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                '今日复习 ${plan.completedTodayCount} / ${plan.dailyLimit}',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.inkPrimary,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: badgeInk,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: plan.progressRatio,
+              minHeight: 6,
+              backgroundColor: AppColors.surfaceMuted,
+              valueColor: AlwaysStoppedAnimation<Color>(
+                plan.goalMet ? AppColors.successInk : AppColors.brandPrimary,
+              ),
+            ),
+          ),
+          if (plan.totalDueCount > plan.sessionItemIds.length) ...[
+            const SizedBox(height: 8),
+            Text(
+              '当前共 ${plan.totalDueCount} 条到期，本批已按优先级与听/说交替编排 ${plan.sessionItemIds.length} 题',
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: AppColors.inkSecondary,
+              ),
+            ),
           ],
         ],
       ),

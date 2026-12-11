@@ -39,6 +39,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   // Active review session state
   List<String> _sessionItemIds = const [];
   int _sessionIndex = 0;
+  int? _completedRoundCount;
   ReviewPromptData? _currentPrompt;
   ReviewAttemptData? _currentResult;
   bool _loadingPrompt = false;
@@ -118,9 +119,21 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
     }
   }
 
+  Future<void> _startDailySession() async {
+    final ids = _queue?.dailyPlan.sessionItemIds ?? const <String>[];
+    if (ids.isEmpty) return;
+    setState(() {
+      _completedRoundCount = null;
+      _sessionItemIds = List<String>.from(ids);
+      _sessionIndex = 0;
+    });
+    await _loadPromptForCurrentItem();
+  }
+
   Future<void> _startReviewList(List<ReviewQueueItemData> items) async {
     if (items.isEmpty) return;
     setState(() {
+      _completedRoundCount = null;
       _sessionItemIds = items.map((item) => item.knowledgeItemId).toList();
       _sessionIndex = 0;
     });
@@ -439,10 +452,13 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
       await _loadPromptForCurrentItem();
       return;
     }
-    await _exitPracticeMode();
+    final completedCount = _sessionItemIds.length;
+    await _exitPracticeMode(
+      completedRoundCount: _isSingleItemLaunch ? null : completedCount,
+    );
   }
 
-  Future<void> _exitPracticeMode() async {
+  Future<void> _exitPracticeMode({int? completedRoundCount}) async {
     _promptRequestSeq += 1;
     await _tts.stop();
     if (!mounted) return;
@@ -456,6 +472,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
       _resetVoiceInputState();
       _sessionItemIds = const [];
       _sessionIndex = 0;
+      _completedRoundCount = completedRoundCount;
       _currentPrompt = null;
       _currentResult = null;
       _practiceError = null;
@@ -612,13 +629,140 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
       );
     }
 
+    if (_completedRoundCount != null) {
+      return _buildRoundCompletedBody(_queue!, _completedRoundCount!);
+    }
+
     return ReviewQueueListView(
       queue: _queue!,
       showMasteredSection: _showMasteredSection,
       onRefresh: _loadQueue,
+      onStartDailySession: _startDailySession,
       onStartReviewList: _startReviewList,
       onToggleMasteredSection: () =>
           setState(() => _showMasteredSection = !_showMasteredSection),
+    );
+  }
+
+  Widget _buildRoundCompletedBody(ReviewQueueData queue, int roundCount) {
+    final plan = queue.dailyPlan;
+    final hasMoreDue = plan.sessionItemIds.isNotEmpty;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 36),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.successBg,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.check_circle_rounded,
+                  size: 28,
+                  color: AppColors.successInk,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                plan.goalMet ? '今日复习目标已达成' : '本轮复习完成',
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.inkPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '本轮完成 $roundCount 题 · 今日累计 ${plan.completedTodayCount} / ${plan.dailyLimit} 条',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: AppColors.inkSecondary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: plan.progressRatio,
+                  minHeight: 7,
+                  backgroundColor: AppColors.surfaceMuted,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    plan.goalMet ? AppColors.successInk : AppColors.brandPrimary,
+                  ),
+                ),
+              ),
+              if (hasMoreDue) ...[
+                const SizedBox(height: 12),
+                Text(
+                  '队列中还有 ${plan.totalDueCount} 条到期，可继续加练或先休息。',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.inkSecondary,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              if (hasMoreDue) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _startDailySession,
+                    child: Text(
+                      plan.goalMet
+                          ? '继续加练（本批 ${plan.sessionItemIds.length} 题）'
+                          : '继续今日复习（剩余 ${plan.sessionItemIds.length} 题）',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () =>
+                        setState(() => _completedRoundCount = null),
+                    child: const Text('查看待复习列表'),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  child: const Text('返回首页'),
+                ),
+              ] else ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    child: const Text('返回首页'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () =>
+                        setState(() => _completedRoundCount = null),
+                    child: const Text('查看掌握概况'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 

@@ -159,15 +159,36 @@ class _ScenariosHomeScreenState extends ConsumerState<ScenariosHomeScreen> {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 108),
           children: [
             reviewSummaryAsync.when(
-              data: (summary) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _TodayReviewCard(
-                  summary: summary,
-                  onOpenReview: () async {
-                    await context.push('/review');
-                    ref.invalidate(reviewSummaryProvider);
-                  },
-                ),
+              data: (summary) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _TodayReviewCard(
+                      summary: summary,
+                      onOpenReview: () async {
+                        await context.push('/review');
+                        ref.invalidate(reviewSummaryProvider);
+                      },
+                    ),
+                  ),
+                  if (summary.continueLesson != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _ContinueLessonCard(
+                        lesson: summary.continueLesson!,
+                        onTap: () async {
+                          await context.push(
+                            '/lessons/${summary.continueLesson!.lessonId}',
+                          );
+                          if (mounted) {
+                            ref.invalidate(scenarioListProvider);
+                            ref.invalidate(reviewSummaryProvider);
+                          }
+                        },
+                      ),
+                    ),
+                ],
               ),
               loading: () => const SizedBox.shrink(),
               error: (_, _) => const SizedBox.shrink(),
@@ -843,7 +864,30 @@ class _TodayReviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final progress = summary.dailyProgress;
     final hasDue = summary.dueCount > 0;
+    final goalMet = progress.dailyReviewGoalMet;
+    final remainingForToday = progress.remainingReviewCountToday < summary.dueCount
+        ? progress.remainingReviewCountToday
+        : summary.dueCount;
+
+    final String title;
+    final String actionLabel;
+    final bool primaryAction;
+    if (!goalMet) {
+      title =
+          '今日复习 ${progress.completedReviewCountToday} / ${progress.dailyReviewLimit}';
+      actionLabel = '开始今日复习（剩余 $remainingForToday 条）';
+      primaryAction = true;
+    } else if (!hasDue) {
+      title = '今日复习已全部清空';
+      actionLabel = '查看掌握概况';
+      primaryAction = false;
+    } else {
+      title = '今日复习目标已达成';
+      actionLabel = '继续加练（还有 ${summary.dueCount} 条到期）';
+      primaryAction = false;
+    }
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -861,19 +905,19 @@ class _TodayReviewCard extends StatelessWidget {
                     height: 34,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: hasDue
-                          ? AppColors.warningBg
-                          : AppColors.successBg,
+                      color: goalMet
+                          ? AppColors.successBg
+                          : AppColors.warningBg,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(
-                      hasDue
-                          ? Icons.refresh_rounded
-                          : Icons.verified_outlined,
+                      goalMet
+                          ? Icons.verified_outlined
+                          : Icons.refresh_rounded,
                       size: 19,
-                      color: hasDue
-                          ? AppColors.warningInk
-                          : AppColors.successInk,
+                      color: goalMet
+                          ? AppColors.successInk
+                          : AppColors.warningInk,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -882,9 +926,7 @@ class _TodayReviewCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          hasDue
-                              ? '今日待复习 ${summary.dueCount} 条表达'
-                              : '今日复习与掌握概况',
+                          title,
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
@@ -902,23 +944,73 @@ class _TodayReviewCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (progress.streakDays > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.brandAccentSoft,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        '连续 ${progress.streakDays} 天',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.brandAccent,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: progress.progressRatio,
+                  minHeight: 6,
+                  backgroundColor: AppColors.surfaceMuted,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    goalMet ? AppColors.successInk : AppColors.brandPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      goalMet
+                          ? '今日已完成 ${progress.completedReviewCountToday} / ${progress.dailyReviewLimit} 条复习'
+                          : '待复习共 ${summary.dueCount} 条，今日目标 ${progress.dailyReviewLimit} 条',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 11,
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
-                      color: hasDue
+                      color: primaryAction
                           ? AppColors.brandPrimary
                           : AppColors.surfaceMuted,
                       borderRadius: BorderRadius.circular(18),
                     ),
                     child: Text(
-                      hasDue ? '开始复习' : '查看',
+                      actionLabel,
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: hasDue ? Colors.white : AppColors.inkPrimary,
+                        color: primaryAction
+                            ? Colors.white
+                            : AppColors.inkPrimary,
                       ),
                     ),
                   ),
@@ -953,6 +1045,121 @@ class _TodayReviewCard extends StatelessWidget {
                   }).toList(),
                 ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ContinueLessonCard extends StatelessWidget {
+  const _ContinueLessonCard({
+    required this.lesson,
+    required this.onTap,
+  });
+
+  final ContinueLessonData lesson;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final statusSubtitle = lesson.isInProgress
+        ? '进行中 · ${lessonSectionLabel(lesson.lastSection)}'
+        : '下一节待开始';
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(15),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.brandPrimarySoft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.play_lesson_rounded,
+                  size: 20,
+                  color: AppColors.brandPrimary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            lesson.scenarioTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.brandPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '第 ${lesson.lessonOrder}/${lesson.totalLessons} 课',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.inkMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      lesson.lessonTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      statusSubtitle,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.brandPrimarySoft,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Text(
+                  '继续学习',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.brandPrimary,
+                  ),
+                ),
+              ),
             ],
           ),
         ),

@@ -17,6 +17,133 @@ String reviewPriorityLabel(String reason) => switch (reason) {
   _ => '待复习',
 };
 
+String lessonSectionLabel(String section) => switch (section) {
+  'expressions' => '核心表达',
+  'listening' => '听懂对方',
+  'dialogue' => '情景对话',
+  'overview' => '课程概览',
+  _ => '学习内容',
+};
+
+String? formatScheduledIntervalLabel(int? hours) {
+  if (hours == null) return null;
+  if (hours <= 0) return '已加入待复习';
+  if (hours < 24) return '$hours 小时后重练';
+  final days = (hours / 24).round();
+  return '下次复习：$days 天后';
+}
+
+class DailyProgressSummaryData {
+  const DailyProgressSummaryData({
+    required this.dailyReviewLimit,
+    required this.completedReviewCountToday,
+    required this.remainingReviewCountToday,
+    required this.dailyReviewGoalMet,
+    required this.streakDays,
+  });
+
+  final int dailyReviewLimit;
+  final int completedReviewCountToday;
+  final int remainingReviewCountToday;
+  final bool dailyReviewGoalMet;
+  final int streakDays;
+
+  double get progressRatio {
+    if (dailyReviewLimit <= 0) return 1;
+    final ratio = completedReviewCountToday / dailyReviewLimit;
+    if (ratio < 0) return 0;
+    if (ratio > 1) return 1;
+    return ratio;
+  }
+
+  factory DailyProgressSummaryData.fromJson(Map<String, dynamic> json) {
+    return DailyProgressSummaryData(
+      dailyReviewLimit: (json['dailyReviewLimit'] as num?)?.toInt() ?? 15,
+      completedReviewCountToday:
+          (json['completedReviewCountToday'] as num?)?.toInt() ?? 0,
+      remainingReviewCountToday:
+          (json['remainingReviewCountToday'] as num?)?.toInt() ?? 0,
+      dailyReviewGoalMet: json['dailyReviewGoalMet'] == true,
+      streakDays: (json['streakDays'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class ContinueLessonData {
+  const ContinueLessonData({
+    required this.scenarioId,
+    required this.scenarioTitle,
+    required this.lessonId,
+    required this.lessonTitle,
+    required this.lastSection,
+    required this.progressStatus,
+    required this.lessonOrder,
+    required this.totalLessons,
+  });
+
+  final String scenarioId;
+  final String scenarioTitle;
+  final String lessonId;
+  final String lessonTitle;
+  final String lastSection;
+  final String progressStatus;
+  final int lessonOrder;
+  final int totalLessons;
+
+  bool get isInProgress => progressStatus == 'in_progress';
+
+  factory ContinueLessonData.fromJson(Map<String, dynamic> json) {
+    return ContinueLessonData(
+      scenarioId: json['scenarioId']?.toString() ?? '',
+      scenarioTitle: json['scenarioTitle']?.toString() ?? '',
+      lessonId: json['lessonId']?.toString() ?? '',
+      lessonTitle: json['lessonTitle']?.toString() ?? '',
+      lastSection: json['lastSection']?.toString() ?? 'expressions',
+      progressStatus: json['progressStatus']?.toString() ?? 'not_started',
+      lessonOrder: (json['lessonOrder'] as num?)?.toInt() ?? 1,
+      totalLessons: (json['totalLessons'] as num?)?.toInt() ?? 1,
+    );
+  }
+}
+
+class DailyReviewPlanData {
+  const DailyReviewPlanData({
+    required this.dailyLimit,
+    required this.completedTodayCount,
+    required this.remainingLimit,
+    required this.totalDueCount,
+    required this.goalMet,
+    required this.sessionItemIds,
+  });
+
+  final int dailyLimit;
+  final int completedTodayCount;
+  final int remainingLimit;
+  final int totalDueCount;
+  final bool goalMet;
+  final List<String> sessionItemIds;
+
+  double get progressRatio {
+    if (dailyLimit <= 0) return 1;
+    final ratio = completedTodayCount / dailyLimit;
+    if (ratio < 0) return 0;
+    if (ratio > 1) return 1;
+    return ratio;
+  }
+
+  factory DailyReviewPlanData.fromJson(Map<String, dynamic> json) {
+    final rawIds = json['sessionItemIds'] as List<dynamic>? ?? const [];
+    return DailyReviewPlanData(
+      dailyLimit: (json['dailyLimit'] as num?)?.toInt() ?? 15,
+      completedTodayCount: (json['completedTodayCount'] as num?)?.toInt() ?? 0,
+      remainingLimit: (json['remainingLimit'] as num?)?.toInt() ?? 0,
+      totalDueCount: (json['totalDueCount'] as num?)?.toInt() ?? 0,
+      goalMet: json['goalMet'] == true,
+      sessionItemIds: rawIds.map((e) => e.toString()).toList(),
+    );
+  }
+}
+
 class ReviewSummaryPreviewItem {
   const ReviewSummaryPreviewItem({
     required this.knowledgeItemId,
@@ -57,6 +184,8 @@ class ReviewSummaryData {
     required this.retainedCount,
     required this.totalKnowledgeCount,
     required this.topDueItems,
+    required this.dailyProgress,
+    this.continueLesson,
   });
 
   final int dueCount;
@@ -66,11 +195,15 @@ class ReviewSummaryData {
   final int retainedCount;
   final int totalKnowledgeCount;
   final List<ReviewSummaryPreviewItem> topDueItems;
+  final DailyProgressSummaryData dailyProgress;
+  final ContinueLessonData? continueLesson;
 
   int get masteredCount => independentCount + retainedCount;
 
   factory ReviewSummaryData.fromJson(Map<String, dynamic> json) {
     final rawTop = json['topDueItems'] as List<dynamic>? ?? const [];
+    final rawProgress = json['dailyProgress'];
+    final rawContinue = json['continueLesson'];
     return ReviewSummaryData(
       dueCount: (json['dueCount'] as num?)?.toInt() ?? 0,
       recentErrorCount: (json['recentErrorCount'] as num?)?.toInt() ?? 0,
@@ -82,6 +215,18 @@ class ReviewSummaryData {
           .whereType<Map<String, dynamic>>()
           .map(ReviewSummaryPreviewItem.fromJson)
           .toList(),
+      dailyProgress: rawProgress is Map<String, dynamic>
+          ? DailyProgressSummaryData.fromJson(rawProgress)
+          : const DailyProgressSummaryData(
+              dailyReviewLimit: 15,
+              completedReviewCountToday: 0,
+              remainingReviewCountToday: 15,
+              dailyReviewGoalMet: true,
+              streakDays: 0,
+            ),
+      continueLesson: rawContinue is Map<String, dynamic>
+          ? ContinueLessonData.fromJson(rawContinue)
+          : null,
     );
   }
 }
@@ -187,21 +332,34 @@ class ReviewQueueStats {
 class ReviewQueueData {
   const ReviewQueueData({
     required this.stats,
+    required this.dailyPlan,
     required this.dueItems,
     required this.masteredItems,
   });
 
   final ReviewQueueStats stats;
+  final DailyReviewPlanData dailyPlan;
   final List<ReviewQueueItemData> dueItems;
   final List<ReviewQueueItemData> masteredItems;
 
   factory ReviewQueueData.fromJson(Map<String, dynamic> json) {
     final rawDue = json['dueItems'] as List<dynamic>? ?? const [];
     final rawMastered = json['masteredItems'] as List<dynamic>? ?? const [];
+    final rawPlan = json['dailyPlan'];
     return ReviewQueueData(
       stats: ReviewQueueStats.fromJson(
         json['stats'] as Map<String, dynamic>? ?? const <String, dynamic>{},
       ),
+      dailyPlan: rawPlan is Map<String, dynamic>
+          ? DailyReviewPlanData.fromJson(rawPlan)
+          : const DailyReviewPlanData(
+              dailyLimit: 15,
+              completedTodayCount: 0,
+              remainingLimit: 15,
+              totalDueCount: 0,
+              goalMet: true,
+              sessionItemIds: [],
+            ),
       dueItems: rawDue
           .whereType<Map<String, dynamic>>()
           .map(ReviewQueueItemData.fromJson)
@@ -316,6 +474,7 @@ class ReviewAttemptData {
     required this.previousMasteryState,
     required this.newMasteryState,
     required this.nextReviewAt,
+    this.scheduledIntervalHours,
     required this.createdAt,
     this.correctOptionId,
     this.meaningZh,
@@ -334,6 +493,7 @@ class ReviewAttemptData {
   final String previousMasteryState;
   final String newMasteryState;
   final String? nextReviewAt;
+  final int? scheduledIntervalHours;
   final String createdAt;
   final String? correctOptionId;
   final String? meaningZh;
@@ -361,6 +521,7 @@ class ReviewAttemptData {
           json['previousMasteryState']?.toString() ?? 'exposed',
       newMasteryState: json['newMasteryState']?.toString() ?? 'exposed',
       nextReviewAt: json['nextReviewAt']?.toString(),
+      scheduledIntervalHours: (json['scheduledIntervalHours'] as num?)?.toInt(),
       createdAt: json['createdAt']?.toString() ?? '',
       correctOptionId: json['correctOptionId']?.toString(),
       meaningZh: json['meaningZh']?.toString(),

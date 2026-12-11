@@ -8,9 +8,14 @@ class ReviewRepository {
 
   final Dio _dio;
 
+  int get _localTzOffsetMinutes => DateTime.now().timeZoneOffset.inMinutes;
+
   Future<ReviewSummaryData> fetchSummary() async {
     try {
-      final response = await _dio.get<Map<String, dynamic>>('/review/summary');
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/review/summary',
+        queryParameters: {'tzOffsetMinutes': _localTzOffsetMinutes},
+      );
       return ReviewSummaryData.fromJson(
         response.data ?? const <String, dynamic>{},
       );
@@ -21,7 +26,10 @@ class ReviewRepository {
 
   Future<ReviewQueueData> fetchQueue() async {
     try {
-      final response = await _dio.get<Map<String, dynamic>>('/review/queue');
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/review/queue',
+        queryParameters: {'tzOffsetMinutes': _localTzOffsetMinutes},
+      );
       return ReviewQueueData.fromJson(
         response.data ?? const <String, dynamic>{},
       );
