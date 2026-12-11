@@ -52,6 +52,9 @@ class ReviewFeedbackSection extends StatelessWidget {
                     : '当前状态保持：${masteryStateLabel(result.newMasteryState)}',
               );
 
+    final intervalLabel =
+        formatScheduledIntervalLabel(result.scheduledIntervalHours);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -61,13 +64,29 @@ class ReviewFeedbackSection extends StatelessWidget {
             color: transitionBg,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Text(
-            transitionText,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              color: transitionInk,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                transitionText,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: transitionInk,
+                ),
+              ),
+              if (intervalLabel != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  intervalLabel,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: transitionInk.withValues(alpha: 0.85),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
         const SizedBox(height: 12),

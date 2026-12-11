@@ -5,15 +5,18 @@ class UserProfileData {
   const UserProfileData({
     required this.selfAssessedLevel,
     this.learningGoal,
+    this.dailyReviewLimit = 15,
   });
 
   final String selfAssessedLevel;
   final String? learningGoal;
+  final int dailyReviewLimit;
 
   factory UserProfileData.fromJson(Map<String, dynamic> json) {
     return UserProfileData(
       selfAssessedLevel: json['selfAssessedLevel']?.toString() ?? 'beginner',
       learningGoal: json['learningGoal']?.toString(),
+      dailyReviewLimit: (json['dailyReviewLimit'] as num?)?.toInt() ?? 15,
     );
   }
 
@@ -45,6 +48,7 @@ class ProfileController extends AsyncNotifier<UserProfileData> {
   Future<void> updateProfile({
     required String selfAssessedLevel,
     String? learningGoal,
+    int? dailyReviewLimit,
   }) async {
     final dio = ref.read(dioProvider);
     try {
@@ -55,6 +59,7 @@ class ProfileController extends AsyncNotifier<UserProfileData> {
           'learningGoal': learningGoal?.trim().isEmpty == true
               ? null
               : learningGoal?.trim(),
+          'dailyReviewLimit': ?dailyReviewLimit,
         },
       );
       state = AsyncData(

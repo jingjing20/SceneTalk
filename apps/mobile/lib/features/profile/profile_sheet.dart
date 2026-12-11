@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
+import '../review/review_repository.dart';
 import 'profile_provider.dart';
 
 class ProfileSheet extends ConsumerStatefulWidget {
@@ -14,7 +15,10 @@ class ProfileSheet extends ConsumerStatefulWidget {
 }
 
 class _ProfileSheetState extends ConsumerState<ProfileSheet> {
+  static const _dailyLimitOptions = [10, 15, 20, 30];
+
   late String _selectedLevel;
+  late int _selectedDailyLimit;
   late final TextEditingController _goalController;
   bool _saving = false;
   String? _error;
@@ -46,6 +50,7 @@ class _ProfileSheetState extends ConsumerState<ProfileSheet> {
   void initState() {
     super.initState();
     _selectedLevel = widget.initial.selfAssessedLevel;
+    _selectedDailyLimit = widget.initial.dailyReviewLimit;
     _goalController = TextEditingController(
       text: widget.initial.learningGoal ?? '',
     );
@@ -67,7 +72,9 @@ class _ProfileSheetState extends ConsumerState<ProfileSheet> {
       await ref.read(profileProvider.notifier).updateProfile(
             selfAssessedLevel: _selectedLevel,
             learningGoal: _goalController.text,
+            dailyReviewLimit: _selectedDailyLimit,
           );
+      ref.invalidate(reviewSummaryProvider);
       if (mounted) {
         Navigator.of(context).pop();
       }
@@ -186,6 +193,58 @@ class _ProfileSheetState extends ConsumerState<ProfileSheet> {
               );
             }),
             const SizedBox(height: 6),
+            const Text(
+              '每日复习目标',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.inkSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: _dailyLimitOptions.map((limit) {
+                final selected = _selectedDailyLimit == limit;
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      right: limit == _dailyLimitOptions.last ? 0 : 8,
+                    ),
+                    child: InkWell(
+                      onTap: () => setState(() => _selectedDailyLimit = limit),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? AppColors.brandPrimarySoft
+                              : AppColors.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: selected
+                                ? AppColors.brandPrimary
+                                : AppColors.border,
+                            width: selected ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Text(
+                          '$limit 条/天',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: selected
+                                ? AppColors.brandPrimary
+                                : AppColors.inkPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 16),
             const Text(
               '近期学习目标（可选）',
               style: TextStyle(

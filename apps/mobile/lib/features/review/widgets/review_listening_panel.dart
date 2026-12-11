@@ -311,7 +311,8 @@ class _ReviewListeningPanelState extends State<ReviewListeningPanel> {
               ],
               const SizedBox(height: 4),
               Text(
-                '掌握状态：${masteryStateLabel(result.previousMasteryState)} -> ${masteryStateLabel(result.newMasteryState)}',
+                '掌握状态：${masteryStateLabel(result.previousMasteryState)} -> ${masteryStateLabel(result.newMasteryState)}'
+                '${formatScheduledIntervalLabel(result.scheduledIntervalHours) != null ? ' · ${formatScheduledIntervalLabel(result.scheduledIntervalHours)}' : ''}',
                 style: const TextStyle(
                   fontSize: 12.5,
                   color: AppColors.inkSecondary,
