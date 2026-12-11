@@ -9,8 +9,8 @@ module: review
 
 本模块负责将学习模块（I2/I3）与陪练模块（I4）沉淀下来的不可变作答证据（`EvidenceRecord`）与错误记录（`ErrorRecord`），通过确定性程序规则转化为可信的掌握状态（`MasteryState`），并驱动间隔复习与薄弱点复验闭环，同时向首页提供聚合入口。
 
-- **负责**：`KnowledgeItem` 掌握状态确定性派生、遗忘与错误回退、`CommunicationTask` 独立/辅助达成态派生、待复习队列优先级排序、变化语境复习出题与语义复验、以及首页今日复习聚合摘要。
-- **不负责**：教材与课程练习题集生成（归属 Learning）、多轮角色扮演语音对话（归属 Conversation）、完整个人知识库检索/收藏管理页面与复杂 SM-2/FSRS 长期调参（归属 V0.3）。
+- **负责**：`KnowledgeItem` 掌握状态确定性派生、递进间隔复习调度与遗忘回退、`CommunicationTask` 独立/辅助达成态派生、待复习队列优先级排序与听/说平衡今日批次编排、变化语境复习出题与语义复验、以及首页今日复习进度、连续学习天数与「继续学习」课程聚合摘要。
+- **不负责**：教材与课程练习题集生成（归属 Learning）、多轮角色扮演语音对话（归属 Conversation）、个人知识库检索与错题本页面（归属 Knowledge）、以及动态路径重排或黑盒多参数调参（归属 V0.4）。
 
 ## 2. 功能组成
 
@@ -18,6 +18,7 @@ module: review
 | --- | --- | --- |
 | 掌握度确定性派生、待复习队列与首页聚合入口 | I5 | [mastery-and-review.md](features/mastery-and-review.md) |
 | 每日复习语音转写入口（复用公共转写服务） | I6 | [shadowing-and-voice-review.md](../learning/features/shadowing-and-voice-review.md) |
+| 递进间隔复习调度与每日学习任务 | I10 | [spaced-repetition-and-daily-plan.md](features/spaced-repetition-and-daily-plan.md) |
 
 ## 3. 核心业务流程与数据归属
 
@@ -31,6 +32,6 @@ module: review
 
 - **被 Learning（I3）与 Conversation（I4）调用**：在主动练习作答落库与语音陪练任务评估落库的同一短事务内，调用本模块的确定性派生服务同步刷新受影响 `KnowledgeItem` 的 `mastery_state` 与 `next_review_at`。
 - **为 Scenario 详情页提供任务达成摘要**：按 `CommunicationTask` 的陪练历史证据派生 `not_practiced | needs_retry | assisted | independent`，帮助学习者区分“完成课程阅读”与“真正独立沟通”。
-- **为首页提供聚合摘要**：提供只读聚合接口返回待复习数量、掌握度分布与优先薄弱表达预览，不另建空壳导航页面。
+- **为首页提供聚合摘要**：提供只读聚合接口返回待复习数量、掌握度分布、优先薄弱表达预览、今日复习进度（含可配置每日定额与连续学习天数）及「继续学习」直达课程，不另建空壳导航页面。
 
 上游：[产品信息架构](../../product/information-architecture.md)、[核心学习机制](../../product/learning-mechanism.md)、[全局技术架构](../../architecture/overview.md)。

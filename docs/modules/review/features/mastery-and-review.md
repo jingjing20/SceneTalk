@@ -56,10 +56,11 @@ slice: I5
       - `unseen -> exposed`；`independent / retained -> assisted`（触发立即复习）。
   - 遇到 `conversation` 错题信号（`error_records` 关联了该 `knowledgeItemId` 且时间晚于上一次独立通过）：
     - `independent / retained -> assisted`，使其自动重新进入待复习列表。
-- **下次复习时间（`next_review_at`）确定性调度**：
-  - 最近一次证据为 `fail` / `partial`、或当前状态为 `assisted` -> `next_review_at = referenceTime`（立即可进入待复习队列，推动无提示独立验证）；
-  - 当前状态为 `independent` -> `referenceTime + 3 天`；
-  - 当前状态为 `retained` -> `referenceTime + 7 天`；
+- **下次复习时间（`next_review_at`）确定性递进调度**（完整规则见 [递进间隔复习调度与每日学习任务](spaced-repetition-and-daily-plan.md)）：
+  - 首次无提示独立通过（`independent`）-> `referenceTime + 3 天`；
+  - 由 `independent` 经复习无提示通过晋升 `retained` -> `referenceTime + 7 天`；此后每次到期后再次无提示复习通过沿固定阶梯递进：`7 -> 14 -> 30 -> 60 天`（封顶 60 天；未到期提前复验不跳级）；
+  - 因 `conversation_error` 或课程内 `practice` 失误/辅助落入 `assisted` -> `next_review_at = referenceTime`（立即可进入今日待复习队列）；
+  - 在 `/review` 复习中作答 `fail` / `partial` 或借助提示落入 `assisted` -> 归零连续巩固阶梯并设 `next_review_at = referenceTime + 4 小时`（防同轮死循环，4 小时后高优回队；知识库/错题本仍可随时手动复验）；
   - 无任何作答证据且无错题（仅 `unseen / exposed`）-> `next_review_at = null`（不挤占待复习队列）。
 - **待复习队列优先级排序**：
   1. `recent_error`（最新作答为 `fail / partial` 或刚因错题回退）
@@ -104,10 +105,10 @@ stateDiagram-v2
 
 | 方法与路径 | 说明 | 核心请求 / 响应 |
 | --- | --- | --- |
-| `GET /api/v1/review/summary` | 获取首页复习聚合卡片数据 | 响应 `200`：`{ dueCount, recentErrorCount, assistedCount, independentCount, retainedCount, totalKnowledgeCount, topDueItems: [{ knowledgeItemId, expression, meaningZh, masteryState, priorityReason }] }` |
-| `GET /api/v1/review/queue` | 获取按优先级排序的待复习列表与已掌握可复验列表 | 响应 `200`：`{ stats: { dueCount, assistedCount, independentCount, retainedCount }, dueItems: ReviewQueueItemDto[], masteredItems: ReviewQueueItemDto[] }` |
+| `GET /api/v1/review/summary?tzOffsetMinutes=480` | 获取首页今日任务、继续学习与复习聚合数据 | 响应 `200`：`{ dueCount, recentErrorCount, assistedCount, independentCount, retainedCount, totalKnowledgeCount, topDueItems, dailyProgress, continueLesson }` |
+| `GET /api/v1/review/queue?tzOffsetMinutes=480` | 获取按优先级排序的待复习列表、听/说平衡今日批次与已掌握可复验列表 | 响应 `200`：`{ stats, dailyPlan: { dailyLimit, completedTodayCount, remainingLimit, totalDueCount, goalMet, sessionItemIds }, dueItems: ReviewQueueItemDto[], masteredItems: ReviewQueueItemDto[] }` |
 | `POST /api/v1/review/items/:knowledgeItemId/prompt` | 按 `kind` 分支返回复习题：`expression` 走模型出题并复用 24h Redis 缓存；`listening_intent` 确定性轮换变体，不调模型、不扣配额 | 请求：`{}`；`expression` 响应不变；`listening_intent` 返回 `{ itemType: "listening_comprehension", knowledgeItemId, masteryState, variantId, variantText, options }` |
-| `POST /api/v1/review/items/:knowledgeItemId/attempts` | 按 `kind` 分支提交复习作答、写入 `Evidence` 并派生更新掌握度 | `expression` 请求与响应不变；`listening_intent` 请求 `{ answerType: "listening_choice", variantId, selectedOptionId, usedAssistance, idempotencyKey }`，响应沿用既有结构并附加 `correctOptionId` 等揭示字段；类型错配返回 `409 KNOWLEDGE_KIND_MISMATCH` |
+| `POST /api/v1/review/items/:knowledgeItemId/attempts` | 按 `kind` 分支提交复习作答、写入 `Evidence` 并派生更新掌握度与递进间隔 | `expression` 与 `listening_intent` 响应均附带 `scheduledIntervalHours`；类型错配返回 `409 KNOWLEDGE_KIND_MISMATCH` |
 | `GET /api/v1/scenarios/:id`（增量扩展） | 课程列表项追加 `taskMastery` 只读字段 | 在现有 `lessons[]` 中增量返回 `taskMastery: "not_practiced" \| "needs_retry" \| "assisted" \| "independent"`，对已有调用方完全向后兼容 |
 
 ### 数据模型与迁移（PostgreSQL，`snake_case`）
