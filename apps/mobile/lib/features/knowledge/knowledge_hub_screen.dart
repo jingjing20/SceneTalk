@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../app/app_shell.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../learning/tts_service.dart';
@@ -76,6 +77,17 @@ class _KnowledgeHubScreenState extends ConsumerState<KnowledgeHubScreen>
     _tabController.addListener(_onTabChanged);
     unawaited(_loadItems(reset: true));
     unawaited(_loadErrors(reset: true));
+  }
+
+  @override
+  void didUpdateWidget(covariant KnowledgeHubScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialTab != widget.initialTab) {
+      final targetIndex = widget.initialTab == 'errors' ? 1 : 0;
+      if (_tabController.index != targetIndex) {
+        _tabController.animateTo(targetIndex);
+      }
+    }
   }
 
   @override
@@ -314,14 +326,74 @@ class _KnowledgeHubScreenState extends ConsumerState<KnowledgeHubScreen>
     ]);
   }
 
+  Future<void> _openReviewQueue() async {
+    await _stopSpeaking();
+    if (!mounted) return;
+    await context.push('/review');
+    if (!mounted) return;
+    ref.invalidate(reviewSummaryProvider);
+    await Future.wait([
+      _loadItems(reset: true),
+      _loadErrors(reset: true),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(knowledgeTabRefreshTickProvider, (prev, next) {
+      if (prev != null && prev != next && mounted) {
+        unawaited(_loadItems(reset: true));
+        unawaited(_loadErrors(reset: true));
+      }
+    });
+
     final totalItems = _summary?.totalCount;
     final totalErrors = _errorCounts?.total ?? _summary?.totalErrorCount;
+    final dueCount =
+        ref.watch(reviewSummaryProvider).asData?.value.dueCount ?? 0;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('个人知识库'),
+        titleSpacing: 20,
+        title: const Text(
+          '知识库',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.4,
+          ),
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: InkWell(
+              onTap: _openReviewQueue,
+              borderRadius: BorderRadius.circular(18),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: dueCount > 0
+                      ? AppColors.warningBg
+                      : AppColors.surfaceMuted,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Text(
+                  dueCount > 0 ? '待复习 ($dueCount)' : '去复习',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: dueCount > 0
+                        ? AppColors.warningInk
+                        : AppColors.inkSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           labelColor: AppColors.brandPrimary,

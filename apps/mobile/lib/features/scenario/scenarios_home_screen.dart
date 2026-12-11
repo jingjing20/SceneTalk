@@ -4,10 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
-import '../auth/auth_controller.dart';
-import '../profile/profile_provider.dart';
-import '../profile/profile_sheet.dart';
-import '../review/review_models.dart';
 import '../review/review_repository.dart';
 import 'scenario_models.dart';
 import 'scenario_providers.dart';
@@ -24,6 +20,14 @@ class ScenariosHomeScreen extends ConsumerStatefulWidget {
 class _ScenariosHomeScreenState extends ConsumerState<ScenariosHomeScreen> {
   static const _uuid = Uuid();
   String? _openingPresetCode;
+
+  Future<void> _openCreateScenario() async {
+    await context.push('/scenarios/new');
+    if (mounted) {
+      ref.invalidate(scenarioListProvider);
+      ref.invalidate(reviewSummaryProvider);
+    }
+  }
 
   Future<void> _openPresetDirectly(ScenarioPreset preset) async {
     if (_openingPresetCode != null) return;
@@ -76,14 +80,12 @@ class _ScenariosHomeScreenState extends ConsumerState<ScenariosHomeScreen> {
   Widget build(BuildContext context) {
     final presetsAsync = ref.watch(scenarioPresetsProvider);
     final scenariosAsync = ref.watch(scenarioListProvider);
-    final profileAsync = ref.watch(profileProvider);
-    final reviewSummaryAsync = ref.watch(reviewSummaryProvider);
 
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 20,
         title: const Text(
-          'SceneTalk',
+          '学习场景',
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w700,
@@ -91,56 +93,38 @@ class _ScenariosHomeScreenState extends ConsumerState<ScenariosHomeScreen> {
           ),
         ),
         actions: [
-          profileAsync.when(
-            data: (profile) => Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: InkWell(
-                onTap: () => _openProfileSheet(context, profile),
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.brandPrimarySoft,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.tune_rounded,
-                        size: 14,
-                        color: AppColors.brandPrimary,
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: InkWell(
+              onTap: _openCreateScenario,
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.brandPrimary,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.add_rounded, size: 16, color: Colors.white),
+                    SizedBox(width: 4),
+                    Text(
+                      '新建场景',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        profile.levelLabel,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.brandPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            loading: () => const SizedBox.shrink(),
-            error: (_, _) => const SizedBox.shrink(),
           ),
-          IconButton(
-            tooltip: '退出登录',
-            onPressed: () => ref.read(authControllerProvider.notifier).logout(),
-            icon: const Icon(
-              Icons.logout_rounded,
-              size: 20,
-              color: AppColors.inkSecondary,
-            ),
-          ),
-          const SizedBox(width: 8),
         ],
       ),
       body: RefreshIndicator(
@@ -148,66 +132,14 @@ class _ScenariosHomeScreenState extends ConsumerState<ScenariosHomeScreen> {
         onRefresh: () async {
           ref.invalidate(scenarioPresetsProvider);
           ref.invalidate(scenarioListProvider);
-          ref.invalidate(reviewSummaryProvider);
           await Future.wait([
             ref.read(scenarioPresetsProvider.future),
             ref.read(scenarioListProvider.future),
-            ref.read(reviewSummaryProvider.future),
           ]);
         },
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 108),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
-            reviewSummaryAsync.when(
-              data: (summary) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _TodayReviewCard(
-                      summary: summary,
-                      onOpenReview: () async {
-                        await context.push('/review');
-                        ref.invalidate(reviewSummaryProvider);
-                      },
-                    ),
-                  ),
-                  if (summary.continueLesson != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _ContinueLessonCard(
-                        lesson: summary.continueLesson!,
-                        onTap: () async {
-                          await context.push(
-                            '/lessons/${summary.continueLesson!.lessonId}',
-                          );
-                          if (mounted) {
-                            ref.invalidate(scenarioListProvider);
-                            ref.invalidate(reviewSummaryProvider);
-                          }
-                        },
-                      ),
-                    ),
-                ],
-              ),
-              loading: () => const SizedBox.shrink(),
-              error: (_, _) => const SizedBox.shrink(),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 22),
-              child: _KnowledgeQuickEntryRow(
-                totalKnowledgeCount:
-                    reviewSummaryAsync.asData?.value.totalKnowledgeCount,
-                onOpenKnowledge: () async {
-                  await context.push('/knowledge?tab=items');
-                  ref.invalidate(reviewSummaryProvider);
-                },
-                onOpenErrors: () async {
-                  await context.push('/knowledge?tab=errors');
-                  ref.invalidate(reviewSummaryProvider);
-                },
-              ),
-            ),
             const Text(
               '高频场景快速开始',
               style: TextStyle(
@@ -276,9 +208,7 @@ class _ScenariosHomeScreenState extends ConsumerState<ScenariosHomeScreen> {
             scenariosAsync.when(
               data: (scenarios) {
                 if (scenarios.isEmpty) {
-                  return _EmptyScenarioCard(
-                    onCreate: () => context.push('/scenarios/new'),
-                  );
+                  return _EmptyScenarioCard(onCreate: _openCreateScenario);
                 }
                 return Column(
                   children: scenarios
@@ -312,29 +242,6 @@ class _ScenariosHomeScreenState extends ConsumerState<ScenariosHomeScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
-          decoration: const BoxDecoration(
-            color: AppColors.canvas,
-            border: Border(top: BorderSide(color: AppColors.border)),
-          ),
-          child: FilledButton.icon(
-            onPressed: () => context.push('/scenarios/new'),
-            icon: const Icon(Icons.add_rounded, size: 20),
-            label: const Text('创建自定义场景'),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _openProfileSheet(BuildContext context, UserProfileData profile) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => ProfileSheet(initial: profile),
     );
   }
 
@@ -374,6 +281,7 @@ class _ScenariosHomeScreenState extends ConsumerState<ScenariosHomeScreen> {
     try {
       await ref.read(scenarioRepositoryProvider).deleteScenario(scenario.id);
       ref.invalidate(scenarioListProvider);
+      ref.invalidate(reviewSummaryProvider);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('已删除「${scenario.title}」')),
@@ -853,435 +761,3 @@ class _InlineErrorCard extends StatelessWidget {
   }
 }
 
-class _TodayReviewCard extends StatelessWidget {
-  const _TodayReviewCard({
-    required this.summary,
-    required this.onOpenReview,
-  });
-
-  final ReviewSummaryData summary;
-  final VoidCallback onOpenReview;
-
-  @override
-  Widget build(BuildContext context) {
-    final progress = summary.dailyProgress;
-    final hasDue = summary.dueCount > 0;
-    final goalMet = progress.dailyReviewGoalMet;
-    final remainingForToday = progress.remainingReviewCountToday < summary.dueCount
-        ? progress.remainingReviewCountToday
-        : summary.dueCount;
-
-    final String title;
-    final String actionLabel;
-    final bool primaryAction;
-    if (!goalMet) {
-      title =
-          '今日复习 ${progress.completedReviewCountToday} / ${progress.dailyReviewLimit}';
-      actionLabel = '开始今日复习（剩余 $remainingForToday 条）';
-      primaryAction = true;
-    } else if (!hasDue) {
-      title = '今日复习已全部清空';
-      actionLabel = '查看掌握概况';
-      primaryAction = false;
-    } else {
-      title = '今日复习目标已达成';
-      actionLabel = '继续加练（还有 ${summary.dueCount} 条到期）';
-      primaryAction = false;
-    }
-
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onOpenReview,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: goalMet
-                          ? AppColors.successBg
-                          : AppColors.warningBg,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      goalMet
-                          ? Icons.verified_outlined
-                          : Icons.refresh_rounded,
-                      size: 19,
-                      color: goalMet
-                          ? AppColors.successInk
-                          : AppColors.warningInk,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.inkPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '独立掌握 ${summary.masteredCount} · 辅助待验证 ${summary.assistedCount} · 总计 ${summary.totalKnowledgeCount}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.inkSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (progress.streakDays > 0)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.brandAccentSoft,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        '连续 ${progress.streakDays} 天',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.brandAccent,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: progress.progressRatio,
-                  minHeight: 6,
-                  backgroundColor: AppColors.surfaceMuted,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    goalMet ? AppColors.successInk : AppColors.brandPrimary,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      goalMet
-                          ? '今日已完成 ${progress.completedReviewCountToday} / ${progress.dailyReviewLimit} 条复习'
-                          : '待复习共 ${summary.dueCount} 条，今日目标 ${progress.dailyReviewLimit} 条',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.inkSecondary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: primaryAction
-                          ? AppColors.brandPrimary
-                          : AppColors.surfaceMuted,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Text(
-                      actionLabel,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: primaryAction
-                            ? Colors.white
-                            : AppColors.inkPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (summary.topDueItems.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: summary.topDueItems.take(2).map((item) {
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.canvas,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Text(
-                        '${item.expression} · ${reviewPriorityLabel(item.priorityReason)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.inkSecondary,
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ContinueLessonCard extends StatelessWidget {
-  const _ContinueLessonCard({
-    required this.lesson,
-    required this.onTap,
-  });
-
-  final ContinueLessonData lesson;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final statusSubtitle = lesson.isInProgress
-        ? '进行中 · ${lessonSectionLabel(lesson.lastSection)}'
-        : '下一节待开始';
-
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(15),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.brandPrimarySoft,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.play_lesson_rounded,
-                  size: 20,
-                  color: AppColors.brandPrimary,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            lesson.scenarioTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.brandPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '第 ${lesson.lessonOrder}/${lesson.totalLessons} 课',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.inkMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      lesson.lessonTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.inkPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      statusSubtitle,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.inkSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.brandPrimarySoft,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Text(
-                  '继续学习',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.brandPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _KnowledgeQuickEntryRow extends StatelessWidget {
-  const _KnowledgeQuickEntryRow({
-    required this.totalKnowledgeCount,
-    required this.onOpenKnowledge,
-    required this.onOpenErrors,
-  });
-
-  final int? totalKnowledgeCount;
-  final VoidCallback onOpenKnowledge;
-  final VoidCallback onOpenErrors;
-
-  @override
-  Widget build(BuildContext context) {
-    final knowledgeSubtitle = totalKnowledgeCount != null && totalKnowledgeCount! > 0
-        ? '已沉淀 $totalKnowledgeCount 条表达'
-        : '查看已学表达与证据';
-
-    return Row(
-      children: [
-        Expanded(
-          child: _QuickEntryTile(
-            icon: Icons.menu_book_rounded,
-            iconBg: AppColors.brandPrimarySoft,
-            iconColor: AppColors.brandPrimary,
-            title: '个人知识库',
-            subtitle: knowledgeSubtitle,
-            onTap: onOpenKnowledge,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _QuickEntryTile(
-            icon: Icons.edit_note_rounded,
-            iconBg: AppColors.dangerBg,
-            iconColor: AppColors.dangerInk,
-            title: '错题本',
-            subtitle: '错因对照与语音复验',
-            onTap: onOpenErrors,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _QuickEntryTile extends StatelessWidget {
-  const _QuickEntryTile({
-    required this.icon,
-    required this.iconBg,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final Color iconBg;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: 19, color: iconColor),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.inkPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.inkSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
