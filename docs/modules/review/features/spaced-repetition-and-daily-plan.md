@@ -97,7 +97,7 @@ slice: I10
 | 异常场景 | HTTP / 状态表现 | 系统处理与恢复策略 |
 | --- | --- | --- |
 | `tzOffsetMinutes` 非整数或超出 `-720..840` | `400 VALIDATION_ERROR` | 拦截于 API 边界，不查库 |
-| `PUT /api/v1/profile` 的 `dailyReviewLimit` 非整数或超出 `5..50` | `400 VALIDATION_ERROR` | 拦截于 API 边界，不修改原配置 |
+| `PATCH /api/v1/profile` 的 `dailyReviewLimit` 非整数或超出 `5..50` | `400 VALIDATION_ERROR` | 拦截于 API 边界，不修改原配置 |
 | 历史旧条目尚无 `EvidenceRecord`（仅 `exposed`） | 正常返回 | 不进入 `dueItems`，不影响 `streakDays` 与 `dailyPlan` |
 | 所有场景均已归档或全部课程已完成 | `200`，`continueLesson: null` | 首页自动隐藏「继续学习」卡片，不报错 |
 | 复习提交期间网络超时 | 客户端保留既有 `idempotencyKey` | 用户重试命中既有幂等回查，不重复增加 `completedReviewCountToday` |
@@ -111,7 +111,7 @@ slice: I10
 | `GET /api/v1/review/summary?tzOffsetMinutes=480` | 增量扩展 | 保留全部既有字段，新增：<br>- `dailyProgress`: `{ dailyReviewLimit, completedReviewCountToday, remainingReviewCountToday, dailyReviewGoalMet, streakDays }`<br>- `continueLesson`: `null \| { scenarioId, scenarioTitle, lessonId, lessonTitle, lastSection, progressStatus, lessonOrder, totalLessons }` |
 | `GET /api/v1/review/queue?tzOffsetMinutes=480` | 增量扩展 | 保留 `stats`、`dueItems`、`masteredItems`，新增：<br>- `dailyPlan`: `{ dailyLimit, completedTodayCount, remainingLimit, totalDueCount, goalMet, sessionItemIds: string[] }` |
 | `POST /api/v1/review/items/:knowledgeItemId/attempts` | 增量扩展 | 保留既有响应结构，新增只读字段 `scheduledIntervalHours: number \| null`（`4` 表示 4 小时冷却，`72/168/336/720/1440` 对应 `3/7/14/30/60` 天） |
-| `GET /api/v1/profile` / `PUT /api/v1/profile` | 增量扩展 | 响应新增 `dailyReviewLimit: number`；`PUT` 请求体新增可选字段 `dailyReviewLimit?: number`（整数 `5..50`） |
+| `GET /api/v1/profile` / `PATCH /api/v1/profile` | 增量扩展 | 响应新增 `dailyReviewLimit: number`；`PATCH` 请求体新增可选字段 `dailyReviewLimit?: number`（整数 `5..50`） |
 
 ### 5.2 数据模型与迁移（PostgreSQL，`snake_case`）
 
@@ -142,7 +142,7 @@ slice: I10
 - `[auto]` Given `dueItems` 在同一优先级档位内包含 6 条 `expression` 与 4 条 `listening_intent`，且用户 `dailyReviewLimit = 6`，When 调用 `selectDailyReviewSession`，Then 输出 `sessionItemIds` 长度为 6，严格保持高优档位在前且同档位内按 `expression` / `listening_intent` 交替穿插。
 - `[auto]` Given 用户在本地自然日（`tzOffsetMinutes = 480`）内对同一条知识点复习 2 次、对另一条知识点复习 1 次，且昨日与今日均有作答证据，When 调用 `GET /api/v1/review/summary?tzOffsetMinutes=480`，Then `completedReviewCountToday = 2`（去重）、`streakDays >= 2`；若今日尚无记录但昨日有记录，`streakDays` 仍保留截止昨日的连续天数而非 0。
 - `[auto]` Given 用户有未归档场景 A（第 2 课 `in_progress`）与场景 B（全部 `not_started`），When 调用 `GET /api/v1/review/summary`，Then `continueLesson` 精确返回场景 A 第 2 课；若场景 A 归档，Then 自动回退返回场景 B 第 1 课。
-- `[auto]` Given 用户调用 `PUT /api/v1/profile` 设置 `dailyReviewLimit = 20`，When 再次读取 `GET /api/v1/profile` 与 `GET /api/v1/review/queue`，Then `dailyReviewLimit` 持久为 `20`；若传入 `4` 或 `51`，Then 返回 `400 VALIDATION_ERROR`。
+- `[auto]` Given 用户调用 `PATCH /api/v1/profile` 设置 `dailyReviewLimit = 20`，When 再次读取 `GET /api/v1/profile` 与 `GET /api/v1/review/queue`，Then `dailyReviewLimit` 持久为 `20`；若传入 `4` 或 `51`，Then 返回 `400 VALIDATION_ERROR`。
 - `[manual]` Given 真机登录并完成至少 1 节课程学习与几条复习（包含至少 1 条答错题），When 回到首页与 `/review` 并杀掉 APP 重启，Then 首页展示「继续学习」直达卡、连续学习天数与今日复习进度条；答错题提交后反馈卡显示「4 小时后重练」且不再死循环留在今日到期队列；修改每日目标后进度条立即生效；重启后所有状态一致。
 
 ## 8. 待定事项
