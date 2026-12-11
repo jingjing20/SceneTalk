@@ -128,6 +128,7 @@ model UserProfile {
   userId            String   @unique @map("user_id") @db.Uuid
   selfAssessedLevel String   @default("beginner") @map("self_assessed_level")
   learningGoal      String?  @map("learning_goal")
+  dailyReviewLimit  Int      @default(15) @map("daily_review_limit")
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -332,6 +333,7 @@ model EvidenceRecord {
 
   @@unique([userId, conversationSessionId, idempotencyKey])
   @@unique([userId, knowledgeItemId, sourceType, idempotencyKey])
+  @@index([userId, createdAt])
   @@index([userId, knowledgeItemId, createdAt])
   @@index([userId, lessonId, createdAt])
   @@map("evidence_records")
