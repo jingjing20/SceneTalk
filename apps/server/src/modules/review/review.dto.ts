@@ -1,4 +1,26 @@
 import { z } from 'zod';
+import {
+  DEFAULT_TZ_OFFSET_MINUTES,
+  MAX_TZ_OFFSET_MINUTES,
+  MIN_TZ_OFFSET_MINUTES,
+} from './mastery-rules';
+
+export const reviewTzQuerySchema = z.object({
+  tzOffsetMinutes: z
+    .preprocess((val) => {
+      if (val === undefined || val === null || val === '') {
+        return DEFAULT_TZ_OFFSET_MINUTES;
+      }
+      if (typeof val === 'number') {
+        return val;
+      }
+      if (typeof val === 'string' && /^-?\d+$/.test(val.trim())) {
+        return Number(val.trim());
+      }
+      return val;
+    }, z.number().int().min(MIN_TZ_OFFSET_MINUTES).max(MAX_TZ_OFFSET_MINUTES))
+    .default(DEFAULT_TZ_OFFSET_MINUTES),
+});
 
 export const submitReviewAttemptSchema = z.object({
   itemType: z.enum(['speaking_recall', 'listening_response']),
