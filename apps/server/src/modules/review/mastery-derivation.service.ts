@@ -14,6 +14,7 @@ export interface RecomputeMasteryResult {
   newMasteryState: KnowledgeMasteryState;
   lastReviewedAt: Date | null;
   nextReviewAt: Date | null;
+  scheduledIntervalHours: number | null;
 }
 
 @Injectable()
@@ -113,6 +114,7 @@ export class MasteryDerivationService {
       newMasteryState: derived.masteryState,
       lastReviewedAt: derived.lastReviewedAt,
       nextReviewAt: derived.nextReviewAt,
+      scheduledIntervalHours: derived.scheduledIntervalHours,
     };
   }
 }

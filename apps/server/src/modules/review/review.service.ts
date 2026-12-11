@@ -15,6 +15,9 @@ import {
   KnowledgeKind,
   KnowledgeMasteryState,
   KnowledgeUsageSlot,
+  LearningPathStatus,
+  LessonProgressStatus,
+  LessonSection,
   Prisma,
 } from '@prisma/client';
 import { z } from 'zod';
@@ -39,18 +42,25 @@ import {
   selectReviewListeningVariant,
   StoredListeningJson,
 } from '../learning/listening.types';
+import { DEFAULT_DAILY_REVIEW_LIMIT } from '../profile/profile.service';
 import { MasteryDerivationService } from './mastery-derivation.service';
 import {
   classifyReviewPriority,
+  computeStreakDays,
+  getLocalDayRangeUtc,
   ReviewPriorityReason,
+  selectDailyReviewSession,
 } from './mastery-rules';
 import {
+  reviewTzQuerySchema,
   submitListeningReviewAttemptSchema,
   submitReviewAttemptSchema,
 } from './review.dto';
 
 const uuidSchema = z.string().uuid();
 const REVIEW_PROMPT_CACHE_TTL_SECONDS = 60 * 60 * 24;
+const STREAK_LOOKBACK_DAYS = 365;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export type ReviewExpressionItemType = 'speaking_recall' | 'listening_response';
 
@@ -90,6 +100,34 @@ export interface ReviewQueueItemDto {
   nextReviewAt: string | null;
 }
 
+export interface DailyProgressSummaryDto {
+  dailyReviewLimit: number;
+  completedReviewCountToday: number;
+  remainingReviewCountToday: number;
+  dailyReviewGoalMet: boolean;
+  streakDays: number;
+}
+
+export interface ContinueLessonDto {
+  scenarioId: string;
+  scenarioTitle: string;
+  lessonId: string;
+  lessonTitle: string;
+  lastSection: LessonSection;
+  progressStatus: LessonProgressStatus;
+  lessonOrder: number;
+  totalLessons: number;
+}
+
+export interface DailyReviewPlanDto {
+  dailyLimit: number;
+  completedTodayCount: number;
+  remainingLimit: number;
+  totalDueCount: number;
+  goalMet: boolean;
+  sessionItemIds: string[];
+}
+
 export interface ReviewSummaryResponse {
   dueCount: number;
   recentErrorCount: number;
@@ -105,6 +143,8 @@ export interface ReviewSummaryResponse {
     masteryState: KnowledgeMasteryState;
     priorityReason: ReviewPriorityReason;
   }>;
+  dailyProgress: DailyProgressSummaryDto;
+  continueLesson: ContinueLessonDto | null;
 }
 
 export interface ReviewQueueResponse {
@@ -114,6 +154,7 @@ export interface ReviewQueueResponse {
     independentCount: number;
     retainedCount: number;
   };
+  dailyPlan: DailyReviewPlanDto;
   dueItems: ReviewQueueItemDto[];
   masteredItems: ReviewQueueItemDto[];
 }
@@ -155,6 +196,7 @@ export interface ReviewAttemptResponse {
   previousMasteryState: KnowledgeMasteryState;
   newMasteryState: KnowledgeMasteryState;
   nextReviewAt: string | null;
+  scheduledIntervalHours: number | null;
   createdAt: string;
   correctOptionId?: ListeningOptionId;
   meaningZh?: string;
@@ -170,6 +212,7 @@ interface StoredReviewFeedbackJson {
   previousMasteryState?: KnowledgeMasteryState;
   newMasteryState?: KnowledgeMasteryState;
   nextReviewAt?: string | null;
+  scheduledIntervalHours?: number | null;
   correctOptionId?: ListeningOptionId;
 }
 
@@ -187,8 +230,20 @@ export class ReviewService {
     private readonly redis: RedisService,
   ) {}
 
-  async getReviewSummary(userId: string): Promise<ReviewSummaryResponse> {
-    const { dueItems, allItems } = await this.loadClassifiedItems(userId);
+  async getReviewSummary(
+    userId: string,
+    rawTzOffsetMinutes?: unknown,
+  ): Promise<ReviewSummaryResponse> {
+    const tzOffsetMinutes = this.parseTzOffsetMinutes(rawTzOffsetMinutes);
+    const now = new Date();
+
+    const [{ dueItems, allItems }, dailyStats, streakDays, continueLesson] =
+      await Promise.all([
+        this.loadClassifiedItems(userId, now),
+        this.loadDailyReviewStats(userId, now, tzOffsetMinutes),
+        this.loadStreakDays(userId, now, tzOffsetMinutes),
+        this.loadContinueLesson(userId),
+      ]);
 
     let assistedCount = 0;
     let independentCount = 0;
@@ -205,6 +260,14 @@ export class ReviewService {
       (i) => i.priorityReason === 'recent_error',
     ).length;
 
+    const remainingReviewCountToday = Math.max(
+      0,
+      dailyStats.dailyReviewLimit - dailyStats.completedReviewCountToday,
+    );
+    const dailyReviewGoalMet =
+      dailyStats.completedReviewCountToday >= dailyStats.dailyReviewLimit ||
+      dueItems.length === 0;
+
     return {
       dueCount: dueItems.length,
       recentErrorCount,
@@ -220,12 +283,29 @@ export class ReviewService {
         masteryState: item.masteryState,
         priorityReason: item.priorityReason,
       })),
+      dailyProgress: {
+        dailyReviewLimit: dailyStats.dailyReviewLimit,
+        completedReviewCountToday: dailyStats.completedReviewCountToday,
+        remainingReviewCountToday,
+        dailyReviewGoalMet,
+        streakDays,
+      },
+      continueLesson,
     };
   }
 
-  async getReviewQueue(userId: string): Promise<ReviewQueueResponse> {
-    const { dueItems, masteredItems, allItems } =
-      await this.loadClassifiedItems(userId);
+  async getReviewQueue(
+    userId: string,
+    rawTzOffsetMinutes?: unknown,
+  ): Promise<ReviewQueueResponse> {
+    const tzOffsetMinutes = this.parseTzOffsetMinutes(rawTzOffsetMinutes);
+    const now = new Date();
+
+    const [{ dueItems, dueEntries, masteredItems, allItems }, dailyStats] =
+      await Promise.all([
+        this.loadClassifiedItems(userId, now),
+        this.loadDailyReviewStats(userId, now, tzOffsetMinutes),
+      ]);
 
     let assistedCount = 0;
     let independentCount = 0;
@@ -238,12 +318,38 @@ export class ReviewService {
       if (item.masteryState === KnowledgeMasteryState.retained) retainedCount += 1;
     }
 
+    const remainingLimit = Math.max(
+      0,
+      dailyStats.dailyReviewLimit - dailyStats.completedReviewCountToday,
+    );
+    const goalMet =
+      dailyStats.completedReviewCountToday >= dailyStats.dailyReviewLimit ||
+      dueItems.length === 0;
+    const batchSize =
+      remainingLimit > 0 ? remainingLimit : dailyStats.dailyReviewLimit;
+    const sessionItemIds = selectDailyReviewSession(
+      dueEntries.map((entry) => ({
+        knowledgeItemId: entry.dto.knowledgeItemId,
+        kind: entry.dto.kind,
+        priorityRank: entry.rank,
+      })),
+      batchSize,
+    );
+
     return {
       stats: {
         dueCount: dueItems.length,
         assistedCount,
         independentCount,
         retainedCount,
+      },
+      dailyPlan: {
+        dailyLimit: dailyStats.dailyReviewLimit,
+        completedTodayCount: dailyStats.completedReviewCountToday,
+        remainingLimit,
+        totalDueCount: dueItems.length,
+        goalMet,
+        sessionItemIds,
       },
       dueItems,
       masteredItems,
@@ -563,6 +669,8 @@ export class ReviewService {
         const nextReviewAtIso = masteryUpdate?.nextReviewAt
           ? masteryUpdate.nextReviewAt.toISOString()
           : null;
+        const scheduledIntervalHours =
+          masteryUpdate?.scheduledIntervalHours ?? null;
 
         await tx.evidenceRecord.update({
           where: { id: createdEvidence.id },
@@ -574,6 +682,7 @@ export class ReviewService {
               previousMasteryState,
               newMasteryState,
               nextReviewAt: nextReviewAtIso,
+              scheduledIntervalHours,
             } as unknown as Prisma.InputJsonValue,
           },
         });
@@ -584,6 +693,7 @@ export class ReviewService {
             previousMasteryState,
             newMasteryState,
             nextReviewAt: nextReviewAtIso,
+            scheduledIntervalHours,
           },
         };
       });
@@ -629,12 +739,12 @@ export class ReviewService {
       previousMasteryState: recomputed.previousMasteryState,
       newMasteryState: recomputed.newMasteryState,
       nextReviewAt: recomputed.nextReviewAt,
+      scheduledIntervalHours: recomputed.scheduledIntervalHours,
       createdAt: evidence.createdAt.toISOString(),
     };
   }
 
-  private async loadClassifiedItems(userId: string) {
-    const now = new Date();
+  private async loadClassifiedItems(userId: string, now: Date = new Date()) {
     const items = await this.prisma.knowledgeItem.findMany({
       where: { userId },
       include: {
@@ -755,8 +865,236 @@ export class ReviewService {
 
     return {
       allItems: items,
+      dueEntries: dueWithRank,
       dueItems: dueWithRank.map((d) => d.dto),
       masteredItems,
+    };
+  }
+
+  private parseTzOffsetMinutes(raw?: unknown): number {
+    const parsed = reviewTzQuerySchema.safeParse({ tzOffsetMinutes: raw });
+    if (!parsed.success) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: 'tzOffsetMinutes must be an integer between -720 and 840',
+      });
+    }
+    return parsed.data.tzOffsetMinutes;
+  }
+
+  private async loadDailyReviewStats(
+    userId: string,
+    now: Date,
+    tzOffsetMinutes: number,
+  ): Promise<{ dailyReviewLimit: number; completedReviewCountToday: number }> {
+    const { startUtc, endUtc } = getLocalDayRangeUtc(now, tzOffsetMinutes);
+    const [profile, todayEvidences] = await Promise.all([
+      this.prisma.userProfile.findUnique({
+        where: { userId },
+        select: { dailyReviewLimit: true },
+      }),
+      this.prisma.evidenceRecord.findMany({
+        where: {
+          userId,
+          sourceType: EvidenceSourceType.review,
+          knowledgeItemId: { not: null },
+          createdAt: { gte: startUtc, lt: endUtc },
+        },
+        select: { knowledgeItemId: true },
+      }),
+    ]);
+
+    const distinctIds = new Set<string>();
+    for (const ev of todayEvidences) {
+      if (ev.knowledgeItemId) {
+        distinctIds.add(ev.knowledgeItemId);
+      }
+    }
+
+    return {
+      dailyReviewLimit: profile?.dailyReviewLimit ?? DEFAULT_DAILY_REVIEW_LIMIT,
+      completedReviewCountToday: distinctIds.size,
+    };
+  }
+
+  private async loadStreakDays(
+    userId: string,
+    now: Date,
+    tzOffsetMinutes: number,
+  ): Promise<number> {
+    const lookbackStart = new Date(
+      now.getTime() - STREAK_LOOKBACK_DAYS * MS_PER_DAY,
+    );
+    const [evidences, completedLessons] = await Promise.all([
+      this.prisma.evidenceRecord.findMany({
+        where: {
+          userId,
+          createdAt: { gte: lookbackStart },
+        },
+        select: { createdAt: true },
+      }),
+      this.prisma.lessonProgress.findMany({
+        where: {
+          userId,
+          completedAt: { gte: lookbackStart },
+        },
+        select: { completedAt: true },
+      }),
+    ]);
+
+    const activeDates: Date[] = [];
+    for (const ev of evidences) {
+      activeDates.push(ev.createdAt);
+    }
+    for (const lp of completedLessons) {
+      if (lp.completedAt) {
+        activeDates.push(lp.completedAt);
+      }
+    }
+
+    return computeStreakDays(activeDates, now, tzOffsetMinutes);
+  }
+
+  private async loadContinueLesson(
+    userId: string,
+  ): Promise<ContinueLessonDto | null> {
+    const scenarios = await this.prisma.scenario.findMany({
+      where: { userId, archivedAt: null },
+      select: {
+        id: true,
+        title: true,
+        updatedAt: true,
+        paths: {
+          where: { status: LearningPathStatus.succeeded },
+          orderBy: { version: 'desc' },
+          take: 1,
+          select: {
+            lessons: {
+              where: { archivedAt: null },
+              orderBy: { sortOrder: 'asc' },
+              select: {
+                id: true,
+                title: true,
+                sortOrder: true,
+                progress: {
+                  where: { userId },
+                  take: 1,
+                  select: {
+                    status: true,
+                    lastSection: true,
+                    updatedAt: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    let bestInProgress: { updatedMs: number; dto: ContinueLessonDto } | null =
+      null;
+    let bestNotStarted: { activityMs: number; dto: ContinueLessonDto } | null =
+      null;
+
+    for (const scenario of scenarios) {
+      const candidate = this.extractScenarioContinueCandidate(scenario);
+      if (
+        candidate.inProgress &&
+        (!bestInProgress ||
+          candidate.inProgress.updatedMs > bestInProgress.updatedMs)
+      ) {
+        bestInProgress = candidate.inProgress;
+      }
+      if (
+        candidate.notStarted &&
+        (!bestNotStarted ||
+          candidate.notStarted.activityMs > bestNotStarted.activityMs)
+      ) {
+        bestNotStarted = candidate.notStarted;
+      }
+    }
+
+    return bestInProgress?.dto ?? bestNotStarted?.dto ?? null;
+  }
+
+  private extractScenarioContinueCandidate(scenario: {
+    id: string;
+    title: string;
+    updatedAt: Date;
+    paths: Array<{
+      lessons: Array<{
+        id: string;
+        title: string;
+        progress: Array<{
+          status: LessonProgressStatus;
+          lastSection: LessonSection;
+          updatedAt: Date;
+        }>;
+      }>;
+    }>;
+  }): {
+    inProgress: { updatedMs: number; dto: ContinueLessonDto } | null;
+    notStarted: { activityMs: number; dto: ContinueLessonDto } | null;
+  } {
+    const lessons = scenario.paths[0]?.lessons ?? [];
+    if (lessons.length === 0) {
+      return { inProgress: null, notStarted: null };
+    }
+
+    let scenarioActivityMs = scenario.updatedAt.getTime();
+    let inProgress: { updatedMs: number; dto: ContinueLessonDto } | null = null;
+    let firstNotStarted: ContinueLessonDto | null = null;
+
+    for (let i = 0; i < lessons.length; i += 1) {
+      const lesson = lessons[i]!;
+      const progress = lesson.progress[0] ?? null;
+      const progressUpdatedMs = progress?.updatedAt.getTime() ?? 0;
+      if (progressUpdatedMs > scenarioActivityMs) {
+        scenarioActivityMs = progressUpdatedMs;
+      }
+
+      const status = progress?.status ?? LessonProgressStatus.not_started;
+      if (
+        status === LessonProgressStatus.in_progress &&
+        progress &&
+        (!inProgress || progressUpdatedMs > inProgress.updatedMs)
+      ) {
+        inProgress = {
+          updatedMs: progressUpdatedMs,
+          dto: {
+            scenarioId: scenario.id,
+            scenarioTitle: scenario.title,
+            lessonId: lesson.id,
+            lessonTitle: lesson.title,
+            lastSection: progress.lastSection,
+            progressStatus: status,
+            lessonOrder: i + 1,
+            totalLessons: lessons.length,
+          },
+        };
+      } else if (
+        status === LessonProgressStatus.not_started &&
+        !firstNotStarted
+      ) {
+        firstNotStarted = {
+          scenarioId: scenario.id,
+          scenarioTitle: scenario.title,
+          lessonId: lesson.id,
+          lessonTitle: lesson.title,
+          lastSection: progress?.lastSection ?? LessonSection.expressions,
+          progressStatus: LessonProgressStatus.not_started,
+          lessonOrder: i + 1,
+          totalLessons: lessons.length,
+        };
+      }
+    }
+
+    return {
+      inProgress,
+      notStarted: firstNotStarted
+        ? { activityMs: scenarioActivityMs, dto: firstNotStarted }
+        : null,
     };
   }
 
@@ -888,6 +1226,8 @@ export class ReviewService {
         const nextReviewAtIso = masteryUpdate?.nextReviewAt
           ? masteryUpdate.nextReviewAt.toISOString()
           : null;
+        const scheduledIntervalHours =
+          masteryUpdate?.scheduledIntervalHours ?? null;
 
         await tx.evidenceRecord.update({
           where: { id: createdEvidence.id },
@@ -897,6 +1237,7 @@ export class ReviewService {
               previousMasteryState,
               newMasteryState,
               nextReviewAt: nextReviewAtIso,
+              scheduledIntervalHours,
             } as unknown as Prisma.InputJsonValue,
           },
         });
@@ -906,6 +1247,7 @@ export class ReviewService {
           previousMasteryState,
           newMasteryState,
           nextReviewAt: nextReviewAtIso,
+          scheduledIntervalHours,
         };
       });
 
@@ -920,6 +1262,7 @@ export class ReviewService {
         previousMasteryState: saved.previousMasteryState,
         newMasteryState: saved.newMasteryState,
         nextReviewAt: saved.nextReviewAt,
+        scheduledIntervalHours: saved.scheduledIntervalHours,
         createdAt: saved.evidence.createdAt.toISOString(),
         correctOptionId: listening.correctOptionId,
         meaningZh: item.meaningZh,
@@ -1021,6 +1364,10 @@ export class ReviewService {
           : fallbackNextReviewAt
             ? fallbackNextReviewAt.toISOString()
             : null,
+      scheduledIntervalHours:
+        typeof fb.scheduledIntervalHours === 'number'
+          ? fb.scheduledIntervalHours
+          : null,
       createdAt: record.createdAt.toISOString(),
     };
   }

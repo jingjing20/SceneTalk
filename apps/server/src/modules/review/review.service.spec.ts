@@ -1,4 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   AssistanceLevel,
   EvidenceOutcome,
@@ -6,6 +10,8 @@ import {
   KnowledgeKind,
   KnowledgeMasteryState,
   KnowledgeUsageSlot,
+  LessonProgressStatus,
+  LessonSection,
 } from '@prisma/client';
 import { SpeechTranscriptionService } from '../../ai/speech-transcription.service';
 import {
@@ -22,12 +28,21 @@ describe('ReviewService (I5)', () => {
   const createDeps = () => {
     const prisma: any = {
       knowledgeItem: {
-        findMany: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn(),
+      },
+      userProfile: {
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
+      lessonProgress: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      scenario: {
+        findMany: jest.fn().mockResolvedValue([]),
       },
       evidenceRecord: {
         findUnique: jest.fn(),
-        findMany: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -667,6 +682,7 @@ describe('ReviewService (I5)', () => {
       previousMasteryState: KnowledgeMasteryState.independent,
       newMasteryState: KnowledgeMasteryState.retained,
       nextReviewAt: new Date('2026-12-17T08:00:00.000Z'),
+      scheduledIntervalHours: 168,
     });
 
     const result = await service.submitReviewAttempt(USER_A, K_ID, {
@@ -680,9 +696,222 @@ describe('ReviewService (I5)', () => {
     expect(result.outcome).toBe(EvidenceOutcome.pass);
     expect(result.correctOptionId).toBe('a');
     expect(result.newMasteryState).toBe(KnowledgeMasteryState.retained);
+    expect(result.scheduledIntervalHours).toBe(168);
     expect(result.variants).toHaveLength(2);
     expect(aiQuota.assertAndConsume).not.toHaveBeenCalled();
     expect(evaluator.evaluate).not.toHaveBeenCalled();
     expect(prisma.errorRecord.create).not.toHaveBeenCalled();
+  });
+
+  it('I10 review summary returns deduped completedReviewCountToday, streakDays, and continueLesson', async () => {
+    const { prisma, service } = createDeps();
+    const now = new Date();
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+    prisma.knowledgeItem.findMany.mockResolvedValueOnce([]);
+    prisma.userProfile.findUnique.mockResolvedValueOnce({
+      dailyReviewLimit: 10,
+    });
+    prisma.evidenceRecord.findMany
+      .mockResolvedValueOnce([
+        { knowledgeItemId: 'k-1' },
+        { knowledgeItemId: 'k-1' },
+        { knowledgeItemId: 'k-2' },
+      ])
+      .mockResolvedValueOnce([
+        { createdAt: now },
+        { createdAt: yesterday },
+      ]);
+    prisma.lessonProgress.findMany.mockResolvedValueOnce([]);
+    prisma.scenario.findMany.mockResolvedValueOnce([
+      {
+        id: 'scen-a',
+        title: '餐厅点餐',
+        updatedAt: yesterday,
+        paths: [
+          {
+            lessons: [
+              {
+                id: 'lesson-1',
+                title: '入座点餐',
+                sortOrder: 1,
+                progress: [
+                  {
+                    status: LessonProgressStatus.completed,
+                    lastSection: LessonSection.dialogue,
+                    updatedAt: yesterday,
+                  },
+                ],
+              },
+              {
+                id: 'lesson-2',
+                title: '特殊需求与买单',
+                sortOrder: 2,
+                progress: [
+                  {
+                    status: LessonProgressStatus.in_progress,
+                    lastSection: LessonSection.listening,
+                    updatedAt: now,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'scen-b',
+        title: '酒店入住',
+        updatedAt: now,
+        paths: [
+          {
+            lessons: [
+              {
+                id: 'lesson-b1',
+                title: '办理入住',
+                sortOrder: 1,
+                progress: [],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    const summary = await service.getReviewSummary(USER_A, '480');
+
+    expect(summary.dailyProgress).toEqual({
+      dailyReviewLimit: 10,
+      completedReviewCountToday: 2,
+      remainingReviewCountToday: 8,
+      dailyReviewGoalMet: true,
+      streakDays: 2,
+    });
+    expect(summary.continueLesson).toEqual({
+      scenarioId: 'scen-a',
+      scenarioTitle: '餐厅点餐',
+      lessonId: 'lesson-2',
+      lessonTitle: '特殊需求与买单',
+      lastSection: LessonSection.listening,
+      progressStatus: LessonProgressStatus.in_progress,
+      lessonOrder: 2,
+      totalLessons: 2,
+    });
+  });
+
+  it('I10 review summary falls back to first not_started lesson of most recently active scenario', async () => {
+    const { prisma, service } = createDeps();
+    const older = new Date('2026-12-01T10:00:00.000Z');
+    const newer = new Date('2026-12-10T10:00:00.000Z');
+
+    prisma.scenario.findMany.mockResolvedValueOnce([
+      {
+        id: 'scen-old',
+        title: '旧场景',
+        updatedAt: older,
+        paths: [
+          {
+            lessons: [{ id: 'l-old', title: '第一课', sortOrder: 1, progress: [] }],
+          },
+        ],
+      },
+      {
+        id: 'scen-new',
+        title: '酒店入住',
+        updatedAt: newer,
+        paths: [
+          {
+            lessons: [{ id: 'l-new-1', title: '办理入住', sortOrder: 1, progress: [] }],
+          },
+        ],
+      },
+    ]);
+
+    const summary = await service.getReviewSummary(USER_A, '480');
+    expect(summary.continueLesson).toMatchObject({
+      scenarioId: 'scen-new',
+      lessonId: 'l-new-1',
+      progressStatus: LessonProgressStatus.not_started,
+      lessonOrder: 1,
+      totalLessons: 1,
+    });
+  });
+
+  it('I10 review queue builds balanced dailyPlan and rejects invalid tzOffsetMinutes', async () => {
+    const { prisma, service } = createDeps();
+    const past = new Date('2026-12-01T00:00:00.000Z');
+
+    await expect(service.getReviewQueue(USER_A, '999')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(
+      service.getReviewSummary(USER_A, 'abc'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prisma.knowledgeItem.findMany.mockResolvedValueOnce([
+      {
+        id: 'expr-1',
+        kind: KnowledgeKind.expression,
+        expression: 'A table for two',
+        meaningZh: '两人桌',
+        usageSlot: KnowledgeUsageSlot.phrase,
+        usageNote: '点餐',
+        masteryState: KnowledgeMasteryState.assisted,
+        lastReviewedAt: past,
+        nextReviewAt: past,
+        updatedAt: past,
+        lessonLinks: [],
+        evidenceRecords: [],
+        errorRecords: [],
+      },
+      {
+        id: 'expr-2',
+        kind: KnowledgeKind.expression,
+        expression: 'Check please',
+        meaningZh: '买单',
+        usageSlot: KnowledgeUsageSlot.phrase,
+        usageNote: '买单',
+        masteryState: KnowledgeMasteryState.assisted,
+        lastReviewedAt: past,
+        nextReviewAt: past,
+        updatedAt: new Date(past.getTime() + 1000),
+        lessonLinks: [],
+        evidenceRecords: [],
+        errorRecords: [],
+      },
+      {
+        id: 'listen-1',
+        kind: KnowledgeKind.listening_intent,
+        expression: 'For here or to go?',
+        meaningZh: '堂食还是打包',
+        usageSlot: KnowledgeUsageSlot.sentence,
+        usageNote: '回应',
+        masteryState: KnowledgeMasteryState.assisted,
+        lastReviewedAt: past,
+        nextReviewAt: past,
+        updatedAt: new Date(past.getTime() + 2000),
+        lessonLinks: [],
+        evidenceRecords: [],
+        errorRecords: [],
+      },
+    ]);
+    prisma.userProfile.findUnique.mockResolvedValueOnce({
+      dailyReviewLimit: 5,
+    });
+    prisma.evidenceRecord.findMany.mockResolvedValueOnce([
+      { knowledgeItemId: 'done-1' },
+      { knowledgeItemId: 'done-2' },
+      { knowledgeItemId: 'done-3' },
+    ]);
+
+    const queue = await service.getReviewQueue(USER_A, '480');
+    expect(queue.dailyPlan).toEqual({
+      dailyLimit: 5,
+      completedTodayCount: 3,
+      remainingLimit: 2,
+      totalDueCount: 3,
+      goalMet: false,
+      sessionItemIds: ['expr-1', 'listen-1'],
+    });
   });
 });

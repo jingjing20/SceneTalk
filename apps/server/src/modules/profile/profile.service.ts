@@ -2,6 +2,10 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 
+export const DEFAULT_DAILY_REVIEW_LIMIT = 15;
+export const MIN_DAILY_REVIEW_LIMIT = 5;
+export const MAX_DAILY_REVIEW_LIMIT = 50;
+
 export const SELF_ASSESSED_LEVELS = [
   'beginner',
   'elementary',
@@ -19,11 +23,18 @@ const updateProfileSchema = z.object({
     .max(200)
     .nullable()
     .optional(),
+  dailyReviewLimit: z
+    .number()
+    .int()
+    .min(MIN_DAILY_REVIEW_LIMIT)
+    .max(MAX_DAILY_REVIEW_LIMIT)
+    .optional(),
 });
 
 export interface ProfileResponse {
   selfAssessedLevel: SelfAssessedLevel;
   learningGoal: string | null;
+  dailyReviewLimit: number;
 }
 
 @Injectable()
@@ -39,6 +50,7 @@ export class ProfileService {
     return {
       selfAssessedLevel: level,
       learningGoal: profile?.learningGoal ?? null,
+      dailyReviewLimit: profile?.dailyReviewLimit ?? DEFAULT_DAILY_REVIEW_LIMIT,
     };
   }
 
@@ -60,18 +72,24 @@ export class ProfileService {
         userId,
         selfAssessedLevel: parsed.data.selfAssessedLevel ?? 'beginner',
         learningGoal: learningGoal ?? null,
+        dailyReviewLimit:
+          parsed.data.dailyReviewLimit ?? DEFAULT_DAILY_REVIEW_LIMIT,
       },
       update: {
         ...(parsed.data.selfAssessedLevel !== undefined
           ? { selfAssessedLevel: parsed.data.selfAssessedLevel }
           : {}),
         ...(learningGoal !== undefined ? { learningGoal } : {}),
+        ...(parsed.data.dailyReviewLimit !== undefined
+          ? { dailyReviewLimit: parsed.data.dailyReviewLimit }
+          : {}),
       },
     });
 
     return {
       selfAssessedLevel: this.normalizeLevel(updated.selfAssessedLevel),
       learningGoal: updated.learningGoal ?? null,
+      dailyReviewLimit: updated.dailyReviewLimit,
     };
   }
 

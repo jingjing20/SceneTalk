@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  Query,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -33,13 +34,19 @@ export class ReviewController {
   constructor(private readonly reviewService: ReviewService) {}
 
   @Get('summary')
-  getSummary(@CurrentUser() user: AuthUser): Promise<ReviewSummaryResponse> {
-    return this.reviewService.getReviewSummary(user.userId);
+  getSummary(
+    @CurrentUser() user: AuthUser,
+    @Query('tzOffsetMinutes') tzOffsetMinutes?: string,
+  ): Promise<ReviewSummaryResponse> {
+    return this.reviewService.getReviewSummary(user.userId, tzOffsetMinutes);
   }
 
   @Get('queue')
-  getQueue(@CurrentUser() user: AuthUser): Promise<ReviewQueueResponse> {
-    return this.reviewService.getReviewQueue(user.userId);
+  getQueue(
+    @CurrentUser() user: AuthUser,
+    @Query('tzOffsetMinutes') tzOffsetMinutes?: string,
+  ): Promise<ReviewQueueResponse> {
+    return this.reviewService.getReviewQueue(user.userId, tzOffsetMinutes);
   }
 
   @Post('items/:knowledgeItemId/prompt')
