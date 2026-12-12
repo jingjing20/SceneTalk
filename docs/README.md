@@ -33,7 +33,7 @@
 | --- | --- | --- | --- |
 | I1 | 场景创建与路径生成 | [create-and-plan.md](modules/scenario/features/create-and-plan.md) | `approved` |
 | I2 | 课程教材生成、TTS 播放与学习进度 | [lesson-material.md](modules/learning/features/lesson-material.md) | `approved` |
-| I3 | 主动练习、语义纠错与作答证据落库 | [active-practice.md](modules/learning/features/active-practice.md) | `approved` |
+| I3 | 单题语义评测引擎、结构化纠错与作答证据落库基线 | [active-practice.md](modules/learning/features/active-practice.md) | `approved` |
 | I4 | 轮次式语音陪练、渐进提示与单次任务反馈 | [voice-roleplay.md](modules/conversation/features/voice-roleplay.md) | `approved` |
 | I5 | 掌握度确定性派生、待复习队列与首页聚合入口 | [mastery-and-review.md](modules/review/features/mastery-and-review.md) | `approved` |
 | I6 | 教材跟读热身与每日复习语音化 | [shadowing-and-voice-review.md](modules/learning/features/shadowing-and-voice-review.md) | `approved` |
@@ -41,6 +41,7 @@
 | I8 | 个人知识库（表达库与证据详情）与错题本 | [knowledge-and-errors.md](modules/knowledge/features/knowledge-and-errors.md) | `approved` |
 | I9 | 听懂对方：对方意图、多说法变体与听力理解练习 | [listening-comprehension.md](modules/learning/features/listening-comprehension.md) | `approved` |
 | I10 | 递进间隔复习调度与每日学习任务 | [spaced-repetition-and-daily-plan.md](modules/review/features/spaced-repetition-and-daily-plan.md) | `approved` |
+| I11 | 学习证据可信度与掌握机制校准 | [evidence-and-mastery-calibration.md](modules/review/features/evidence-and-mastery-calibration.md) | `approved` |
 
 重要且跨模块的架构决策记录在 `docs/decisions/`（ADR）。`decisions/` 当前仅为路径约定，随跨模块重大决策按需建立。
 

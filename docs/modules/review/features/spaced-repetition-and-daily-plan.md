@@ -15,15 +15,14 @@ slice: I10
   - 在首页顶部提供**「今日学习任务」总览（含连续学习天数 `streakDays`、今日复习进度条与完成态、以及一键直达「继续学习」上次课程卡片）**，正式收口 V0.3 长期学习与知识资产闭环。
 - **非目标**：
   - 不引入黑盒浮点参数算法（SM-2 / FSRS 个人调参）或额外复习日程快照表；所有间隔与今日完成计数均由不可变 `EvidenceRecord` 确定性派生或实时聚合；
-  - 不新增底部多 Tab 导航栏或独立“我的”一级页面（每日复习定额设置直接复用既有 `ProfileSheet`）；
   - 不做基于掌握度的动态路径重排或跨场景教材个性化注入（归属 V0.4）；
   - 不做手机本地推送通知（Push Notification）或后台定时提醒任务；
   - 不改动既有 LLM Prompt、评测契约或新增任何 AI 模型调用（本切片纯确定性逻辑，零新增 LLM 成本）。
 
 ## 2. 用户流程与交互边界
 
-1. **首页「今日学习任务」与「继续学习」（`ScenariosHomeScreen`）**：
-   - 首页顶部展示聚合任务区（替代或整合原有独立复习卡）：
+1. **首页「今日学习任务」与「继续学习」（`HomeScreen`，底部导航「首页」Tab）**：
+   - 首页顶部展示今日学习任务与掌握概况区：
      - **连续学习徽标**：展示当前连续学习天数（如「连续学习 5 天」；若今日尚未学习但昨日有记录，保持昨日连续天数不提前清零）；
      - **今日复习进度**：展示 `已完成 / 今日目标`（如 `6 / 15`）及到期积压数；
        - 当 `dailyReviewGoalMet == false` 时，主按钮为「开始今日复习（剩余 N 条）」，点击进入 `/review` 并支持一键启动今日批次；
@@ -35,9 +34,9 @@ slice: I10
    - 主操作按钮「开始今日复习（N 题）」按服务端返回的 `dailyPlan.sessionItemIds` 启动听/说平衡编排的今日批次（最多取 `remainingLimit` 条；若今日已达标且仍有积压，按钮文案为「继续加练（N 题）」，取最多 `dailyLimit` 条）；
    - 本轮批次结束后展示「本轮复习完成」汇总态（本轮完成数、今日累计进度、是否达成今日目标），若仍有积压提供「继续加练」按钮，否则提供「返回首页」按钮；
    - 每次复习提交后，反馈卡除展示掌握状态跃迁外，明确展示**下次复习间隔**（如「下次复习：14 天后」「4 小时后重练」），让间隔调度透明可感知；
-   - 复习过程中某条作答失败、部分通过或借助提示后，该条自动离开今日到期队列进入 4 小时冷却，不再在本轮死循环弹出；用户如想立刻重练，仍可从知识库/错题本点击「立即复验」直达 `/review?itemId=...`。
-3. **每日复习目标设置（`ProfileSheet`）**：
-   - 在既有学习档案设置弹窗中增加「每日复习目标」选项（快捷档位：`10` / `15` / `20` / `30` 条/天，对应服务端范围 `5..50`）；保存后立即刷新首页与复习队列的今日进度。
+   - 正式盲测失败、部分通过或借助提示后落入辅助态时，该条自动离开今日到期队列进入 4 小时冷却，不再在本轮死循环弹出；用户如想立刻重练，仍可从知识库/错题本点击「强化练习」直达 `/review?itemId=...&mode=drill`，不影响已有正式排期。
+3. **每日复习目标设置（`ProfileScreen`，底部导航「我的」Tab）**：
+   - 在个人中心「我的」一级页面学习档案设置区提供「每日复习目标」选项（快捷档位：`10` / `15` / `20` / `30` 条/天，对应服务端范围 `5..50`）；保存后立即刷新首页与复习队列的今日进度。
 4. **重启与异常恢复**：
    - 今日已完成复习数、连续学习天数、递进间隔与 `continueLesson` 均实时从数据库派生/聚合；杀掉 APP 或切换设备重新登录，首页进度、今日目标状态与下次复习时间完全一致；
    - 复习作答网络超时或失败时，沿用既有幂等键重试机制，不重复扣减今日额度也不产生脏证据。
@@ -45,34 +44,14 @@ slice: I10
 ## 3. 业务规则与不变量
 
 - **用户数据隔离**：所有汇总、队列、继续学习与档案更新强制绑定 `userId = currentUser.userId`，仅纳入未归档场景（`scenarios.archived_at == null`）与未归档课程（`lessons.archived_at == null`）作为 `continueLesson` 候选；已归档场景下沉淀的知识资产仍正常参与个人复习调度与连续学习统计。
-- **确定性递进间隔调度规则（`deriveKnowledgeMastery` 纯函数）**：
-  - 严格保留 I5 既有 `MasteryState` 演进与**辅助红线**（`hint / full_reference` 绝不晋升 `independent` 或 `retained`）；
-  - 常量定义：
-    - `INDEPENDENT_REVIEW_INTERVAL_DAYS = 3`（72 小时）
-    - `RETAINED_INTERVAL_STEPS_DAYS = [7, 14, 30, 60]`
-    - `REVIEW_RETRY_COOLDOWN_HOURS = 4`
-  - 按 `createdAt asc, id asc` 顺序归约历史 `MasteryEvent[]`，同步维护 `retainedStreak`（`0..4`）与 `nextReviewAt`：
-    1. **首次无提示独立通过**（`outcome = pass && assistanceLevel = none` 且未从 `independent/retained` 经 `review` 晋升）：
-       - 状态置为 `independent`，`retainedStreak = 0`，`scheduledIntervalHours = 72`（3 天），`nextReviewAt = createdAt + 3d`。
-    2. **由 `independent` 晋升 `retained`**（`sourceType = review && pass && none`）：
-       - 状态升为 `retained`，`retainedStreak = 1`，`scheduledIntervalHours = 168`（7 天），`nextReviewAt = createdAt + 7d`。
-    3. **在 `retained` 态再次完成无提示复习**（`sourceType = review && pass && none`）：
-       - **到期考验判定（防刷间隔红线）**：仅当 `event.createdAt >= previousNextReviewAt`（真正跨过上一次预定复习时间）时，`retainedStreak = Math.min(retainedStreak + 1, 4)`；若未到期提前复验，保持 `retainedStreak` 不变；
-       - 取 `days = RETAINED_INTERVAL_STEPS_DAYS[retainedStreak - 1]`（对应 `7 / 14 / 30 / 60` 天），`scheduledIntervalHours = days * 24`，`nextReviewAt = createdAt + days`。
-    4. **在 `retained` 态于非复习渠道再次无提示使用**（如陪练 `conversation` 中再次正确主动使用）：
-       - 保持 `retained` 与当前 `retainedStreak` 不变，`nextReviewAt` 取 `max(previousNextReviewAt, createdAt + currentStepDays)`（只顺延、不缩短、不跨级跳档）。
-    5. **在 `independent` / `retained` 态使用 `hint` 通过**：
-       - 保持既有状态不晋升也不降级、`retainedStreak` 不递增；按当前状态对应间隔从本次 `createdAt` 重新起算（`independent` -> `3d`；`retained` -> 当前阶梯天数）。
-    6. **回退与冷却规则**：
-       - 任何 `conversation_error`、或非 `review` 来源（`practice` / `conversation`）导致的 `assisted` / `partial` / `fail`：`retainedStreak = 0`，`scheduledIntervalHours = 0`，`nextReviewAt = createdAt`（立即可进入今日复习队列）；
-       - 任何 `sourceType = review` 导致的 `fail`、`partial` 或回退/停留在 `assisted`（含 `full_reference` 封顶回退、`retained + partial -> independent`）：`retainedStreak = 0`，`scheduledIntervalHours = 4`，`nextReviewAt = createdAt + 4h`（离开本轮今日队列防死循环，4 小时后自动回到到期队列高优复验）。
-  - **冷却期队列归属不变量**：处于 4 小时冷却期的 `assisted` 条目（`nextReviewAt > now`），既不出现在 `dueItems` 中，也不出现在 `masteredItems` 中；其在 `stats.assistedCount` 照常统计，并在知识库/错题本中照常可查可手动点击复验。
+- **确定性递进间隔调度**：见 [I11](evidence-and-mastery-calibration.md) 第 3 节。正式复习的 3/7/14/30/60 天阶梯以 `promotionEligibleAt` 判定晋升。4 小时纠错与同义达意 1/3/7/14/30 天退避只决定排期。强化练习后的短期保护与待独立复验标记由历史重放，提前通过仍须满足完整间隔。
+  - **冷却期队列归属不变量**：处于 4 小时冷却期的 `assisted` 条目（`nextReviewAt > now`），既不出现在 `dueItems` 中，也不出现在 `masteredItems` 中；其在 `stats.assistedCount` 照常统计，并在知识库/错题本中照常可查可进行强化练习。
 - **时区与本地自然日规则（`tzOffsetMinutes`）**：
   - 统一采用 UTC 偏移分钟数约定（东区为正，如 `Asia/Shanghai` = `480`，与 Flutter `DateTime.now().timeZoneOffset.inMinutes` 完全一致，禁止符号取反）；
   - 合法范围：整数 `-720..840`；缺省默认 `480`；超出范围返回 `400 VALIDATION_ERROR`；
   - 本地自然日边界：`localTimestamp = utcTimestamp + tzOffsetMinutes * 60_000`，以该时间戳的 UTC 年月日作为自然日键 `YYYY-MM-DD`。
 - **今日复习计数与目标完成判定**：
-  - `completedReviewCountToday`：统计当前本地自然日内 `evidence_records` 中 `source_type = 'review'` 且 `knowledge_item_id IS NOT NULL` 的**去重 `knowledge_item_id` 数量**（避免同一条知识点一天内手动复验多次虚增今日完成数）；
+  - `completedReviewCountToday`：统计当前本地自然日内 `evidence_records` 中 `source_type = 'review'`、`review_mode = 'blind'` 且 `knowledge_item_id IS NOT NULL` 的**去重 `knowledge_item_id` 数量**（避免同一条知识点一天内手动复验多次虚增今日完成数）；
   - `remainingLimit = Math.max(0, dailyReviewLimit - completedReviewCountToday)`；
   - `dailyReviewGoalMet = completedReviewCountToday >= dailyReviewLimit || dueCount === 0`。
 - **听/说平衡的今日批次算法（`selectDailyReviewSession` 纯函数）**：
@@ -80,7 +59,7 @@ slice: I10
   - 严格按优先级档位 `priorityRank = 1 (recent_error) -> 2 (needs_independent) -> 3 (scheduled_due)` 分桶，绝不跨优先级颠倒顺序；
   - 在每个优先级桶内，按 `kind` 拆分为 `expression` 与 `listening_intent` 两个保持原序的子队列，从桶内首项对应的 `kind` 起步交替轮取，直到某一方耗尽再顺接剩余项；总计截取前 `batchSize` 条输出 `sessionItemIds`。
 - **连续学习天数（`streakDays`）规则**：
-  - 活跃日定义：该本地自然日内存在至少 1 条当前用户的 `evidence_records`（任意 `source_type`），或至少 1 条 `lesson_progress.completed_at` 落在该自然日；
+  - 活跃日定义：该本地自然日内存在至少 1 条当前用户的 `evidence_records`（任意 `source_type`，含强化练习与旧版复验），或至少 1 条 `lesson_progress.completed_at` 落在该自然日；
   - 从今天（`today`）开始向前检查：若今天活跃，则统计包含今天在内的连续活跃天数；若今天尚未活跃但昨天（`today - 1d`）活跃，则统计截止昨天的连续活跃天数；若今昨两日均无活动，返回 `0`；
   - 仅回溯最近 365 天记录，保证查询开销有界。
 - **「继续学习」课程选择规则（`selectContinueLesson`）**：
@@ -137,10 +116,10 @@ slice: I10
 
 - `[auto]` Given 某知识点初始为 `exposed`，When 依次在 `t0`（练习无提示通过）、`t0+3d`（复习无提示通过）、`t0+10d`（到期后复习无提示通过）、`t0+24d`（到期后复习无提示通过）、`t0+54d`（到期后复习无提示通过）、`t0+114d`（到期后复习无提示通过）产生证据，Then `deriveKnowledgeMastery` 依次产出间隔 `3d` -> `7d` -> `14d` -> `30d` -> `60d` -> `60d`（封顶 60 天）。
 - `[auto]` Given 某知识点已为 `retained` 且 `nextReviewAt = t0 + 7d`，When 用户在 `t0 + 2d`（未到期）手动提交一次无提示复习通过，Then 状态保持 `retained`、`lastReviewedAt` 更新为 `t0 + 2d`，且间隔保持 `7d`（不跳级至 `14d`），`nextReviewAt = t0 + 9d`。
-- `[auto]` Given 某知识点在 `sourceType = review` 中提交 `fail`、`partial` 或使用 `full_reference` / `hint` 落入 `assisted`，When 派生调度结果，Then `retainedStreak` 归零且 `nextReviewAt = createdAt + 4h`；在 `createdAt + 1h` 调用 `classifyReviewPriority` 时该条目不出现在 `dueItems` 也不出现在 `masteredItems`，在 `createdAt + 4h` 时自动回到 `dueItems` 首位（`recent_error` 或 `needs_independent`）。
+- `[auto]` Given 某知识点在正式盲测中提交 `fail`、`partial` 或使用 `full_reference` / `hint` 落入 `assisted`，When 派生调度结果，Then `retainedStreak` 归零且 `nextReviewAt = createdAt + 4h`；在 `createdAt + 1h` 调用 `classifyReviewPriority` 时该条目不出现在 `dueItems` 也不出现在 `masteredItems`，在 `createdAt + 4h` 时自动回到 `dueItems` 首位（`recent_error` 或 `needs_independent`）。
 - `[auto]` Given 某知识点因陪练 `conversation_error` 或课程 `practice` 失误进入 `assisted`，When 派生调度结果，Then `nextReviewAt = createdAt`（立即可进入今日复习队列，不施加 4h 冷却）。
 - `[auto]` Given `dueItems` 在同一优先级档位内包含 6 条 `expression` 与 4 条 `listening_intent`，且用户 `dailyReviewLimit = 6`，When 调用 `selectDailyReviewSession`，Then 输出 `sessionItemIds` 长度为 6，严格保持高优档位在前且同档位内按 `expression` / `listening_intent` 交替穿插。
-- `[auto]` Given 用户在本地自然日（`tzOffsetMinutes = 480`）内对同一条知识点复习 2 次、对另一条知识点复习 1 次，且昨日与今日均有作答证据，When 调用 `GET /api/v1/review/summary?tzOffsetMinutes=480`，Then `completedReviewCountToday = 2`（去重）、`streakDays >= 2`；若今日尚无记录但昨日有记录，`streakDays` 仍保留截止昨日的连续天数而非 0。
+- `[auto]` Given 用户在本地自然日（`tzOffsetMinutes = 480`）内对同一条知识点正式盲测 2 次、对另一条知识点正式盲测 1 次，且昨日与今日均有作答证据，When 调用 `GET /api/v1/review/summary?tzOffsetMinutes=480`，Then `completedReviewCountToday = 2`（去重）、`streakDays >= 2`；若今日尚无记录但昨日有记录，`streakDays` 仍保留截止昨日的连续天数而非 0。
 - `[auto]` Given 用户有未归档场景 A（第 2 课 `in_progress`）与场景 B（全部 `not_started`），When 调用 `GET /api/v1/review/summary`，Then `continueLesson` 精确返回场景 A 第 2 课；若场景 A 归档，Then 自动回退返回场景 B 第 1 课。
 - `[auto]` Given 用户调用 `PATCH /api/v1/profile` 设置 `dailyReviewLimit = 20`，When 再次读取 `GET /api/v1/profile` 与 `GET /api/v1/review/queue`，Then `dailyReviewLimit` 持久为 `20`；若传入 `4` 或 `51`，Then 返回 `400 VALIDATION_ERROR`。
 - `[manual]` Given 真机登录并完成至少 1 节课程学习与几条复习（包含至少 1 条答错题），When 回到首页与 `/review` 并杀掉 APP 重启，Then 首页展示「继续学习」直达卡、连续学习天数与今日复习进度条；答错题提交后反馈卡显示「4 小时后重练」且不再死循环留在今日到期队列；修改每日目标后进度条立即生效；重启后所有状态一致。
