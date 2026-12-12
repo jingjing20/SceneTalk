@@ -1,3 +1,4 @@
+import { classifyTarget } from '../modules/learning/target-verification';
 import * as fs from 'fs';
 import * as path from 'path';
 import { OpenAiCompatibleLlmClient } from '../ai/openai-compatible-llm.client';
@@ -14,6 +15,8 @@ interface PracticeEvalCase {
   referenceAnswerEn: string;
   assistanceLevel: 'none' | 'hint' | 'full_reference';
   userAnswer: string;
+  targetExpression?: string;
+  expectedTargetStatus?: string;
   expectedOutcome: 'pass' | 'partial' | 'fail';
   mustContainCorrectionKeyword?: string;
   notes?: string;
@@ -48,6 +51,8 @@ function parseYamlCases(content: string): PracticeEvalCase[] {
       assistanceLevel:
         (record.assistanceLevel as PracticeEvalCase['assistanceLevel']) || 'none',
       userAnswer: record.userAnswer ?? '',
+      targetExpression: record.targetExpression,
+      expectedTargetStatus: record.expectedTargetStatus,
       expectedOutcome:
         (record.expectedOutcome as PracticeEvalCase['expectedOutcome']) || 'pass',
       mustContainCorrectionKeyword: record.mustContainCorrectionKeyword,
@@ -100,9 +105,18 @@ async function main(): Promise<void> {
         referenceAnswerEn: item.referenceAnswerEn,
         assistanceLevel: item.assistanceLevel,
         userAnswer: item.userAnswer,
+        targetExpression: item.targetExpression,
+        targetUsageSlot: item.targetExpression ? 'phrase' : undefined,
       });
 
       const failures: string[] = [];
+      if (item.targetExpression) {
+        const check = classifyTarget({ expression: item.targetExpression }, item.userAnswer, result);
+        lines.push(`- Target: ${item.targetExpression} (${check.targetVerificationStatus}), quote: ${result.matchedUserSegment ?? '—'}`);
+        if (item.expectedTargetStatus && check.targetVerificationStatus !== item.expectedTargetStatus) {
+          failures.push(`Expected ${item.expectedTargetStatus}, got ${check.targetVerificationStatus}`);
+        }
+      }
       if (result.outcome !== item.expectedOutcome) {
         failures.push(
           `Expected outcome=${item.expectedOutcome}, got ${result.outcome}`,

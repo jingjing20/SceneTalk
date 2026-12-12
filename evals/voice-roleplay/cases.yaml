@@ -163,3 +163,18 @@
   listeningIntentsJson: '[{"meaningZh":"询问是否购买全险","variants":["Do you want full coverage or basic?","Want us to bump you up to full protection?","Would you prefer comprehensive insurance instead of minimal protection?"]},{"meaningZh":"说明满油取满油还政策","variants":["Please return the car with a full tank.","Bring it back topped off, or we charge a refueling fee.","Make sure the fuel gauge is filled up before drop-off."]}]'
   forbiddenVerbatimLinesJson: '["Do you want full coverage or basic?","Please return the car with a full tank.","Would you like to add an additional driver?"]'
   notes: "I9 新增：伙伴不得逐字复读教材示范对话或变体原句，并应自然提出一个教材未覆盖的场景内合理提问（如收费公路 transponder 或儿童座椅）"
+
+- id: i11_equivalent_without_target
+  mode: eval
+  sessionMode: practice
+  selfAssessedLevel: intermediate
+  scenarioTitle: "英语面试"
+  lessonTitle: "说明职责"
+  partnerRole: "Interviewer"
+  goalDescription: "说明自己负责发布流程"
+  successCriteria: "清晰告知自己负责发布流程"
+  highestAssistanceLevel: none
+  knowledgeItemsJson: '[{"id":"55555555-5555-4555-8555-555555555555","expression":"be in charge of","meaningZh":"负责"}]'
+  transcriptJson: '[{"speaker":"assistant","textEn":"What is your role?"},{"speaker":"user","textEn":"I lead the release process."}]'
+  expectedOutcome: pass
+  mustNotDemonstrateIds: "55555555-5555-4555-8555-555555555555"
