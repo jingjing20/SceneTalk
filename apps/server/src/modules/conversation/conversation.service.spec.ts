@@ -743,7 +743,7 @@ describe('ConversationService (I4)', () => {
           evidenceZh: '清楚说明停留一周。',
         },
       ],
-      demonstratedKnowledgeItemIds: [KNOWLEDGE_ID],
+      demonstratedKnowledgeItems: [{ knowledgeItemId: KNOWLEDGE_ID, matchedUtteranceSegment: "I'm staying here for a week." }],
       corrections: [],
     });
     prisma.evidenceRecord.create.mockResolvedValue({ id: EVIDENCE_ID });
@@ -1169,7 +1169,9 @@ describe('ConversationService (I4)', () => {
       overallFeedback: '表达自然。',
       strengths: ['回应清晰'],
       checklist: [],
-      demonstratedKnowledgeItemIds: [exprId, listeningIntentId],
+      demonstratedKnowledgeItems: [exprId, listeningIntentId].map(knowledgeItemId => ({
+        knowledgeItemId, matchedUtteranceSegment: 'Basic coverage is fine',
+      })),
       corrections: [],
     });
 

@@ -15,17 +15,34 @@ export const updateProgressSchema = z.object({
   checkedItemIds: z.array(z.string().uuid('Invalid knowledge item id')).max(30).optional(),
 });
 
+export const listeningAssistanceFields = {
+  usedAssistance: z.boolean().optional(),
+  assistanceLevel: z.enum(['none', 'hint', 'full_reference']).optional(),
+};
+
+export function normalizeListeningAssistance<T extends {
+  usedAssistance?: boolean;
+  assistanceLevel?: 'none' | 'hint' | 'full_reference';
+}>(data: T, ctx: z.RefinementCtx) {
+  if (data.assistanceLevel === undefined && data.usedAssistance === undefined) {
+    ctx.addIssue({code: 'custom', message: 'assistanceLevel or usedAssistance is required'});
+    return z.NEVER;
+  }
+  const legacy = data.usedAssistance ? 'hint' as const : 'none' as const;
+  return { ...data, assistanceLevel: data.assistanceLevel ?? legacy };
+}
+
 export const submitListeningCheckSchema = z.object({
   knowledgeItemId: z.string().uuid('Invalid knowledge item id'),
   variantId: z.string().trim().min(1, 'variantId is required').max(16),
   selectedOptionId: z.enum(['a', 'b', 'c', 'd']),
-  usedAssistance: z.boolean(),
+  ...listeningAssistanceFields,
   idempotencyKey: z
     .string()
     .trim()
     .min(8, 'idempotencyKey must be at least 8 characters')
     .max(128, 'idempotencyKey must be at most 128 characters'),
-});
+}).transform(normalizeListeningAssistance);
 
 export const shadowingCheckSchema = z.object({
   targetText: z

@@ -67,6 +67,7 @@ export interface ConversationEvalPromptInput {
   knowledgeItems: Array<{
     id: string;
     expression: string;
+    usageSlot?: 'phrase' | 'sentence' | 'pattern';
     meaningZh: string;
   }>;
   transcript: Array<{
@@ -116,7 +117,7 @@ Rules:
    - When outcome is "partial" or "fail", corrections MUST contain at least 1 concrete item quoted from the learner's actual utterances (or explicitly marking missing info).
    - Every suggestedSegment must contain natural spoken English.
    - If a correction relates to one of the provided knowledgeItems, put its exact UUID in knowledgeItemId; otherwise set knowledgeItemId to null.
-   - For demonstratedKnowledgeItemIds: include ONLY the exact UUIDs of provided knowledgeItems that the learner actively and accurately used in their own utterances (or clear natural equivalents of that target expression) WITHOUT making an error on that item. Never guess or include unused items, and never include any ID that appears in corrections.
+   - For demonstratedKnowledgeItems: include ONLY provided knowledgeItems with their exact UUID and a contiguous verbatim quote from one Learner turn that shows the actual expression (inflections allowed, preserve particles and prepositions). Natural equivalents may pass the task but never demonstrate the target. Include items used WITHOUT making an error on that item. Never guess or include unused items, and never include any ID that appears in corrections.
 5. Exam checklist rules:
    - In lesson_exam mode: return 2-4 concrete checklist items covering the lesson's Success Criteria (lessonId = null).
    - In scenario_exam mode: return exactly 1 checklist item per listed Scenario Stage using its exact lessonId and concise Chinese stage title as label.
@@ -321,7 +322,7 @@ Return JSON:
       "evidenceZh": "Concise Chinese evidence grounded in the transcript (6-180 chars)"
     }
   ],
-  "demonstratedKnowledgeItemIds": ["exact UUIDs from Knowledge Items accurately used by the learner without error"],
+  "demonstratedKnowledgeItems": [{"knowledgeItemId":"exact UUID","matchedUtteranceSegment":"contiguous quote from Learner, 2-220 chars"}],
   "corrections": [
     {
       "category": "grammar | word_choice | chinglish | missing_info | tone",

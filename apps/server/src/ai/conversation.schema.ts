@@ -84,7 +84,10 @@ export const conversationEvaluationSchema = z
     overallFeedback: z.string().trim().min(10).max(320),
     strengths: z.array(z.string().trim().min(4).max(140)).min(1).max(3),
     checklist: z.array(conversationChecklistItemSchema).max(10).optional().default([]),
-    demonstratedKnowledgeItemIds: z.array(z.string()).max(20).optional().default([]),
+    demonstratedKnowledgeItems: z.array(z.object({
+      knowledgeItemId: z.string(),
+      matchedUtteranceSegment: z.string().trim().min(2).max(220),
+    })).max(20),
     corrections: z.array(conversationCorrectionSchema).max(8),
   })
   .superRefine((data, ctx) => {
@@ -130,7 +133,7 @@ export type NextTurnAssist = z.infer<typeof nextTurnAssistSchema>;
 export type ConversationOpeningOutput = z.infer<typeof conversationOpeningSchema>;
 export type ConversationReplyOutput = z.infer<typeof conversationReplySchema>;
 export type ConversationChecklistItem = z.infer<typeof conversationChecklistItemSchema>;
-export type ConversationEvaluationOutput = z.infer<typeof conversationEvaluationSchema>;
+export type ConversationEvaluationOutput = z.infer<typeof conversationEvaluationSchema> & { demonstratedKnowledgeItemIds: string[] };
 
 export interface SchemaValidationResult<T> {
   ok: boolean;
@@ -275,18 +278,16 @@ export function parseAndValidateConversationEvaluation(
       .filter((id): id is string => id !== null),
   );
 
-  const sanitizedDemonstrated = Array.from(
-    new Set(
-      parsed.data.demonstratedKnowledgeItemIds.filter(
-        (id) => validKnowledgeItemIds.has(id) && !errorKnowledgeIds.has(id),
-      ),
-    ),
+  const demonstratedKnowledgeItems = parsed.data.demonstratedKnowledgeItems.filter(
+    ({ knowledgeItemId: id }) => z.string().uuid().safeParse(id).success &&
+      validKnowledgeItemIds.has(id) && !errorKnowledgeIds.has(id),
   );
 
   const sanitized: ConversationEvaluationOutput = {
     ...parsed.data,
     checklist: sanitizedChecklist,
-    demonstratedKnowledgeItemIds: sanitizedDemonstrated,
+    demonstratedKnowledgeItems,
+    demonstratedKnowledgeItemIds: [...new Set(demonstratedKnowledgeItems.map(item => item.knowledgeItemId))],
     corrections: sanitizedCorrections,
   };
 

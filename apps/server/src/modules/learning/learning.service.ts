@@ -534,7 +534,7 @@ export class LearningService {
       knowledgeItemId,
       variantId,
       selectedOptionId,
-      usedAssistance,
+      assistanceLevel,
       idempotencyKey,
     } = parsed.data;
 
@@ -635,9 +635,6 @@ export class LearningService {
       selectedOptionId === listening.correctOptionId
         ? EvidenceOutcome.pass
         : EvidenceOutcome.fail;
-    const assistanceLevel = usedAssistance
-      ? AssistanceLevel.hint
-      : AssistanceLevel.none;
     const baseFeedback = {
       variantId: variant.id,
       variantText: variant.text,

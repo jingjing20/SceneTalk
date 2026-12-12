@@ -5,11 +5,39 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
-import { deriveKnowledgeMastery, MasteryEvent } from './mastery-rules';
+import { deriveKnowledgeMastery, DerivedKnowledgeMastery, MasteryEvent } from './mastery-rules';
+
+export const masteryEvidenceSelect = {
+  id: true,
+  sourceType: true,
+  reviewMode: true,
+  targetDemonstrated: true,
+  feedbackJson: true,
+  assistanceLevel: true,
+  outcome: true,
+  createdAt: true,
+} as const;
+
+type MasteryEvidence = Prisma.EvidenceRecordGetPayload<{ select: typeof masteryEvidenceSelect }>;
+
+export function toMasteryEvent({ feedbackJson, ...fields }: MasteryEvidence): MasteryEvent {
+  return {
+    ...fields,
+    kind: 'evidence',
+    targetVerificationFailed: readVerificationStatus(feedbackJson) === 'verification_failed',
+  };
+}
+
+export function readVerificationStatus(json: Prisma.JsonValue): string | null {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
+  return typeof json.targetVerificationStatus === 'string' ? json.targetVerificationStatus : null;
+}
 
 export type PrismaTxClient = Prisma.TransactionClient | PrismaService;
 
 export interface RecomputeMasteryResult {
+  changed: boolean;
+  promotionBlock: DerivedKnowledgeMastery['promotionBlock'];
   previousMasteryState: KnowledgeMasteryState;
   newMasteryState: KnowledgeMasteryState;
   lastReviewedAt: Date | null;
@@ -25,12 +53,15 @@ export class MasteryDerivationService {
     tx: PrismaTxClient,
     userId: string,
     knowledgeItemId: string,
+    dryRun = false,
   ): Promise<RecomputeMasteryResult | null> {
     const item = await tx.knowledgeItem.findFirst({
       where: { id: knowledgeItemId, userId },
       select: {
         id: true,
         masteryState: true,
+        lastReviewedAt: true,
+        nextReviewAt: true,
         _count: {
           select: { lessonLinks: true },
         },
@@ -54,13 +85,7 @@ export class MasteryDerivationService {
             ],
           },
         },
-        select: {
-          id: true,
-          sourceType: true,
-          assistanceLevel: true,
-          outcome: true,
-          createdAt: true,
-        },
+        select: masteryEvidenceSelect,
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       }),
       tx.errorRecord.findMany({
@@ -69,6 +94,7 @@ export class MasteryDerivationService {
           knowledgeItemId,
           evidence: {
             sourceType: EvidenceSourceType.conversation,
+            OR: [{ reviewMode: null }, { reviewMode: { not: 'drill' } }],
           },
         },
         select: {
@@ -80,14 +106,7 @@ export class MasteryDerivationService {
     ]);
 
     const events: MasteryEvent[] = [
-      ...evidences.map((e) => ({
-        kind: 'evidence' as const,
-        id: e.id,
-        sourceType: e.sourceType,
-        assistanceLevel: e.assistanceLevel,
-        outcome: e.outcome,
-        createdAt: e.createdAt,
-      })),
+      ...evidences.map(toMasteryEvent),
       ...convErrors.map((err) => ({
         kind: 'conversation_error' as const,
         id: err.id,
@@ -100,16 +119,20 @@ export class MasteryDerivationService {
       item.masteryState !== KnowledgeMasteryState.unseen;
     const derived = deriveKnowledgeMastery({ hasExposure, events });
 
-    await tx.knowledgeItem.update({
-      where: { id: item.id },
-      data: {
-        masteryState: derived.masteryState,
-        lastReviewedAt: derived.lastReviewedAt,
-        nextReviewAt: derived.nextReviewAt,
-      },
-    });
+    const { masteryState, lastReviewedAt, nextReviewAt } = derived;
+    const changed = item.masteryState !== masteryState ||
+      item.lastReviewedAt?.getTime() !== lastReviewedAt?.getTime() ||
+      item.nextReviewAt?.getTime() !== nextReviewAt?.getTime();
+    if (changed && !dryRun) {
+      await tx.knowledgeItem.update({
+        where: { id: item.id, userId },
+        data: { masteryState, lastReviewedAt, nextReviewAt },
+      });
+    }
 
     return {
+      changed,
+      promotionBlock: derived.promotionBlock,
       previousMasteryState: item.masteryState,
       newMasteryState: derived.masteryState,
       lastReviewedAt: derived.lastReviewedAt,

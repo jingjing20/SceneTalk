@@ -1,3 +1,4 @@
+import { listeningAssistanceFields, normalizeListeningAssistance } from '../learning/learning.dto';
 import { z } from 'zod';
 import {
   DEFAULT_TZ_OFFSET_MINUTES,
@@ -23,6 +24,7 @@ export const reviewTzQuerySchema = z.object({
 });
 
 export const submitReviewAttemptSchema = z.object({
+  reviewMode: z.enum(['blind', 'drill']).optional(),
   itemType: z.enum(['speaking_recall', 'listening_response']),
   promptZh: z.string().trim().min(4).max(300),
   partnerLineEn: z.string().trim().max(300).nullable().optional().default(null),
@@ -40,13 +42,14 @@ export const submitListeningReviewAttemptSchema = z.object({
   answerType: z.literal('listening_choice'),
   variantId: z.string().trim().min(1, 'variantId is required').max(16),
   selectedOptionId: z.enum(['a', 'b', 'c', 'd']),
-  usedAssistance: z.boolean(),
+  reviewMode: z.enum(['blind', 'drill']).optional(),
+  ...listeningAssistanceFields,
   idempotencyKey: z
     .string()
     .trim()
     .min(8, 'idempotencyKey must be at least 8 characters')
     .max(128, 'idempotencyKey must be at most 128 characters'),
-});
+}).transform(normalizeListeningAssistance);
 
 export type SubmitReviewAttemptDto = z.infer<typeof submitReviewAttemptSchema>;
 export type SubmitListeningReviewAttemptDto = z.infer<

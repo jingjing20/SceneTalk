@@ -4,6 +4,7 @@ import {
   EvidenceSourceType,
   KnowledgeKind,
   KnowledgeMasteryState,
+  ReviewMode,
 } from '@prisma/client';
 
 const MS_PER_MINUTE = 60 * 1000;
@@ -36,6 +37,9 @@ export type MasteryEvent =
       kind: 'evidence';
       id: string;
       sourceType: EvidenceSourceType;
+      reviewMode?: ReviewMode | null;
+      targetDemonstrated?: boolean | null;
+      targetVerificationFailed?: boolean;
       assistanceLevel: AssistanceLevel;
       outcome: EvidenceOutcome;
       createdAt: Date;
@@ -53,237 +57,191 @@ export interface DerivedKnowledgeMastery {
   scheduledIntervalHours: number | null;
   retainedStreak: number;
   lastOutcome: EvidenceOutcome | null;
+  promotionBlock: 'recent_drill' | 'early' | null;
   hasUnresolvedError: boolean;
 }
 
-interface MasteryAccumulator {
-  state: KnowledgeMasteryState;
-  retainedStreak: number;
-  lastOutcome: EvidenceOutcome | null;
-  hasUnresolvedError: boolean;
-  nextReviewAt: Date | null;
-  scheduledIntervalHours: number | null;
+const INDEPENDENT_HOURS = INDEPENDENT_REVIEW_INTERVAL_DAYS * 24;
+const SYNONYM_PASS_BACKOFF_DAYS = [1, 3, 7, 14, 30] as const;
+const DRILL_PROMOTION_GUARD_HOURS = 12;
+
+function compareEvents(a: MasteryEvent, b: MasteryEvent) {
+  return a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
 }
 
-function addHours(base: Date, hours: number): Date {
-  return new Date(base.getTime() + hours * MS_PER_HOUR);
+// null means that the previous error state survives this event.
+function errorStateChange(event: MasteryEvent): boolean | null {
+  if (event.kind === 'conversation_error') return true;
+  if (event.reviewMode === 'drill') return null;
+  if (event.outcome !== 'pass') return true;
+  if (event.sourceType === 'review' && event.reviewMode !== 'blind') return null;
+  if (event.assistanceLevel !== 'none' || event.targetDemonstrated === false ||
+      event.targetVerificationFailed) return null;
+  return false;
 }
 
-function retainedStepHours(streak: number): number {
-  const index = Math.min(
-    Math.max(streak - 1, 0),
-    RETAINED_INTERVAL_STEPS_DAYS.length - 1,
-  );
-  return RETAINED_INTERVAL_STEPS_DAYS[index]! * 24;
-}
-
-function scheduleCooldown(
-  acc: MasteryAccumulator,
-  sourceType: EvidenceSourceType,
-  at: Date,
-): void {
-  const hours =
-    sourceType === EvidenceSourceType.review ? REVIEW_RETRY_COOLDOWN_HOURS : 0;
-  acc.scheduledIntervalHours = hours;
-  acc.nextReviewAt = addHours(at, hours);
-}
-
-function applyCleanPass(
-  acc: MasteryAccumulator,
-  sourceType: EvidenceSourceType,
-  at: Date,
-): void {
-  acc.hasUnresolvedError = false;
-
-  const promotesOrExtendsRetained =
-    sourceType === EvidenceSourceType.review &&
-    (acc.state === KnowledgeMasteryState.independent ||
-      acc.state === KnowledgeMasteryState.retained);
-
-  if (promotesOrExtendsRetained) {
-    if (acc.state === KnowledgeMasteryState.independent) {
-      acc.state = KnowledgeMasteryState.retained;
-      acc.retainedStreak = 1;
-    } else if (
-      acc.nextReviewAt === null ||
-      at.getTime() >= acc.nextReviewAt.getTime()
-    ) {
-      acc.retainedStreak = Math.min(
-        acc.retainedStreak + 1,
-        RETAINED_INTERVAL_STEPS_DAYS.length,
-      );
-    }
-    const hours = retainedStepHours(acc.retainedStreak);
-    acc.scheduledIntervalHours = hours;
-    acc.nextReviewAt = addHours(at, hours);
-    return;
+export function hasUnresolvedError(events: readonly MasteryEvent[]): boolean {
+  for (const event of [...events].sort((a, b) => compareEvents(b, a))) {
+    const change = errorStateChange(event);
+    if (change !== null) return change;
   }
-
-  if (acc.state !== KnowledgeMasteryState.retained) {
-    acc.state = KnowledgeMasteryState.independent;
-    acc.retainedStreak = 0;
-    const hours = INDEPENDENT_REVIEW_INTERVAL_DAYS * 24;
-    acc.scheduledIntervalHours = hours;
-    acc.nextReviewAt = addHours(at, hours);
-    return;
-  }
-
-  const hours = retainedStepHours(acc.retainedStreak);
-  acc.scheduledIntervalHours = hours;
-  const candidate = addHours(at, hours);
-  if (!acc.nextReviewAt || candidate.getTime() > acc.nextReviewAt.getTime()) {
-    acc.nextReviewAt = candidate;
-  }
-}
-
-function applyAssistedPass(
-  acc: MasteryAccumulator,
-  sourceType: EvidenceSourceType,
-  assistanceLevel: AssistanceLevel,
-  at: Date,
-): void {
-  if (
-    acc.state === KnowledgeMasteryState.unseen ||
-    acc.state === KnowledgeMasteryState.exposed
-  ) {
-    acc.state = KnowledgeMasteryState.assisted;
-  } else if (
-    sourceType === EvidenceSourceType.review &&
-    assistanceLevel === AssistanceLevel.full_reference
-  ) {
-    acc.state = KnowledgeMasteryState.assisted;
-  }
-
-  if (acc.state === KnowledgeMasteryState.assisted) {
-    acc.retainedStreak = 0;
-    scheduleCooldown(acc, sourceType, at);
-    return;
-  }
-
-  const hours =
-    acc.state === KnowledgeMasteryState.retained
-      ? retainedStepHours(acc.retainedStreak)
-      : INDEPENDENT_REVIEW_INTERVAL_DAYS * 24;
-  acc.scheduledIntervalHours = hours;
-  acc.nextReviewAt = addHours(at, hours);
-}
-
-function applyPartialOrFail(
-  acc: MasteryAccumulator,
-  outcome: EvidenceOutcome,
-  sourceType: EvidenceSourceType,
-  at: Date,
-): void {
-  acc.hasUnresolvedError = true;
-  acc.retainedStreak = 0;
-
-  if (outcome === EvidenceOutcome.partial) {
-    if (
-      acc.state === KnowledgeMasteryState.unseen ||
-      acc.state === KnowledgeMasteryState.exposed
-    ) {
-      acc.state = KnowledgeMasteryState.assisted;
-    } else if (acc.state === KnowledgeMasteryState.retained) {
-      acc.state = KnowledgeMasteryState.independent;
-    } else if (
-      acc.state === KnowledgeMasteryState.independent &&
-      sourceType === EvidenceSourceType.review
-    ) {
-      acc.state = KnowledgeMasteryState.assisted;
-    }
-  } else {
-    if (acc.state === KnowledgeMasteryState.unseen) {
-      acc.state = KnowledgeMasteryState.exposed;
-    } else if (
-      acc.state === KnowledgeMasteryState.independent ||
-      acc.state === KnowledgeMasteryState.retained
-    ) {
-      acc.state = KnowledgeMasteryState.assisted;
-    }
-  }
-
-  scheduleCooldown(acc, sourceType, at);
+  return false;
 }
 
 export function deriveKnowledgeMastery(input: {
   hasExposure: boolean;
   events: MasteryEvent[];
 }): DerivedKnowledgeMastery {
-  const initialState = input.hasExposure
-    ? KnowledgeMasteryState.exposed
-    : KnowledgeMasteryState.unseen;
-
-  if (input.events.length === 0) {
-    return {
-      masteryState: initialState,
-      lastReviewedAt: null,
-      nextReviewAt: null,
-      scheduledIntervalHours: null,
-      retainedStreak: 0,
-      lastOutcome: null,
-      hasUnresolvedError: false,
-    };
-  }
-
-  const sorted = [...input.events].sort((a, b) => {
-    const diff = a.createdAt.getTime() - b.createdAt.getTime();
-    return diff !== 0 ? diff : a.id.localeCompare(b.id);
-  });
-
-  const acc: MasteryAccumulator = {
-    state: initialState,
-    retainedStreak: 0,
-    lastOutcome: null,
-    hasUnresolvedError: false,
+  const sorted = [...input.events].sort(compareEvents);
+  const result: DerivedKnowledgeMastery = {
+    masteryState: input.hasExposure ? 'exposed' : 'unseen',
+    lastReviewedAt: null,
     nextReviewAt: null,
     scheduledIntervalHours: null,
+    retainedStreak: 0,
+    lastOutcome: null,
+    promotionBlock: null,
+    hasUnresolvedError: false,
   };
+  let promotionEligibleAt = Infinity;
+  let lastDrillAt = -Infinity;
+  let pendingIndependentRecheck: 'advance' | 'restore' | null = null;
+  let synonymPassStreak = 0;
 
   for (const event of sorted) {
-    if (event.kind === 'conversation_error') {
-      acc.hasUnresolvedError = true;
-      acc.retainedStreak = 0;
-      if (
-        acc.state === KnowledgeMasteryState.independent ||
-        acc.state === KnowledgeMasteryState.retained
-      ) {
-        acc.state = KnowledgeMasteryState.assisted;
-      } else if (acc.state === KnowledgeMasteryState.unseen) {
-        acc.state = KnowledgeMasteryState.exposed;
+    const now = event.createdAt.getTime();
+    const state = result.masteryState;
+    const initial = state === 'unseen' || state === 'exposed';
+    const review = event.kind === 'evidence' && event.sourceType === 'review';
+    const outcome = event.kind === 'conversation_error' ? 'fail' : event.outcome;
+    const retryHours = review ? REVIEW_RETRY_COOLDOWN_HOURS : 0;
+    result.lastReviewedAt = event.createdAt;
+    result.lastOutcome = outcome;
+    result.promotionBlock = null;
+    result.hasUnresolvedError = errorStateChange(event) ?? result.hasUnresolvedError;
+
+    function schedule(hours: number, extendOnly = false) {
+      const next = now + hours * MS_PER_HOUR;
+      if (!extendOnly || !result.nextReviewAt || next >= result.nextReviewAt.getTime()) {
+        result.nextReviewAt = new Date(next);
+        result.scheduledIntervalHours = hours;
       }
-      acc.scheduledIntervalHours = 0;
-      acc.nextReviewAt = event.createdAt;
+    }
+
+    function resetTo(next: KnowledgeMasteryState, hours: number) {
+      result.masteryState = next;
+      result.retainedStreak = 0;
+      pendingIndependentRecheck = null;
+      promotionEligibleAt = next === 'independent' ? now + INDEPENDENT_HOURS * MS_PER_HOUR : Infinity;
+      schedule(hours);
+    }
+
+    if (review && event.reviewMode === 'drill') {
+      lastDrillAt = now;
+      if (initial && !result.nextReviewAt) {
+        if (outcome === 'partial' || (outcome === 'pass' &&
+            event.targetDemonstrated !== false && !event.targetVerificationFailed)) {
+          resetTo('assisted', retryHours);
+        } else {
+          result.masteryState = 'exposed';
+        }
+      }
       continue;
     }
 
-    acc.lastOutcome = event.outcome;
-    if (event.outcome === EvidenceOutcome.pass) {
-      if (event.assistanceLevel === AssistanceLevel.none) {
-        applyCleanPass(acc, event.sourceType, event.createdAt);
+    if (event.kind === 'conversation_error' || outcome !== 'pass') {
+      synonymPassStreak = 0;
+      if (outcome === 'partial' && (state === 'retained' || (state === 'independent' && !review))) {
+        resetTo('independent', retryHours);
       } else {
-        applyAssistedPass(
-          acc,
-          event.sourceType,
-          event.assistanceLevel,
-          event.createdAt,
-        );
+        resetTo(initial && outcome === 'fail' ? 'exposed' : 'assisted', retryHours);
       }
       continue;
     }
 
-    applyPartialOrFail(acc, event.outcome, event.sourceType, event.createdAt);
-  }
+    if (event.assistanceLevel !== 'none') {
+      synonymPassStreak = 0;
+      if (review) {
+        if (state === 'retained' && event.assistanceLevel === 'hint') {
+          resetTo('independent', INDEPENDENT_HOURS);
+        } else {
+          resetTo('assisted', retryHours);
+        }
+      } else if (initial || (event.sourceType === 'practice' &&
+          event.assistanceLevel === 'full_reference' && state !== 'assisted')) {
+        resetTo('assisted', 0);
+      }
+      continue;
+    }
 
-  const lastEvent = sorted[sorted.length - 1]!;
-  return {
-    masteryState: acc.state,
-    lastReviewedAt: lastEvent.createdAt,
-    nextReviewAt: acc.nextReviewAt,
-    scheduledIntervalHours: acc.scheduledIntervalHours,
-    retainedStreak: acc.retainedStreak,
-    lastOutcome: acc.lastOutcome,
-    hasUnresolvedError: acc.hasUnresolvedError,
-  };
+    if (event.targetVerificationFailed || event.targetDemonstrated === false) {
+      if (initial) result.masteryState = 'exposed';
+      if (review) {
+        if (event.targetVerificationFailed) {
+          schedule(retryHours, true);
+        } else {
+          const index = Math.min(synonymPassStreak++, SYNONYM_PASS_BACKOFF_DAYS.length - 1);
+          schedule(SYNONYM_PASS_BACKOFF_DAYS[index]! * 24, true);
+        }
+      }
+      continue;
+    }
+
+    if (review && event.reviewMode !== 'blind') {
+      if (initial || state === 'assisted') {
+        resetTo('assisted', retryHours);
+      } else {
+        schedule(INDEPENDENT_HOURS, true);
+        promotionEligibleAt = Math.max(promotionEligibleAt, now + INDEPENDENT_HOURS * MS_PER_HOUR);
+      }
+      continue;
+    }
+
+    synonymPassStreak = 0;
+    const sinceDrill = (now - lastDrillAt) / MS_PER_HOUR;
+    const guarded = sinceDrill < DRILL_PROMOTION_GUARD_HOURS;
+    const eligible = now >= promotionEligibleAt && !guarded;
+
+    if (review && (state === 'independent' || state === 'retained') && !eligible) {
+      result.promotionBlock = guarded ? 'recent_drill' : 'early';
+    }
+    if (state === 'retained') {
+      // The short retest survives replay and the expiry of the initial drill guard.
+      if (!review && pendingIndependentRecheck) continue;
+      if (review && (guarded || (pendingIndependentRecheck && !eligible))) {
+        // Decide once, before replacing the long interval with the 72h recheck.
+        pendingIndependentRecheck ??= now >= promotionEligibleAt ? 'advance' : 'restore';
+        schedule(INDEPENDENT_HOURS);
+        promotionEligibleAt = now + INDEPENDENT_HOURS * MS_PER_HOUR;
+        continue;
+      }
+      if (review && eligible) {
+        if (pendingIndependentRecheck === 'restore') {
+          result.promotionBlock = 'early';
+        } else {
+          result.retainedStreak = Math.min(
+            result.retainedStreak + 1, RETAINED_INTERVAL_STEPS_DAYS.length,
+          );
+        }
+        pendingIndependentRecheck = null;
+      }
+      const hours = RETAINED_INTERVAL_STEPS_DAYS[result.retainedStreak - 1]! * 24;
+      schedule(hours, !review);
+      const next = now + hours * MS_PER_HOUR;
+      promotionEligibleAt = review ? next : Math.max(promotionEligibleAt, next);
+    } else if (state === 'independent' && review && eligible) {
+      result.masteryState = 'retained';
+      result.retainedStreak = 1;
+      schedule(RETAINED_REVIEW_INTERVAL_DAYS * 24);
+      promotionEligibleAt = now + RETAINED_REVIEW_INTERVAL_DAYS * MS_PER_DAY;
+    } else if (review && state !== 'independent' && sinceDrill < REVIEW_RETRY_COOLDOWN_HOURS) {
+      result.promotionBlock = 'recent_drill';
+      resetTo('assisted', retryHours);
+    } else {
+      resetTo('independent', INDEPENDENT_HOURS);
+    }
+  }
+  return result;
 }
 
 export function deriveTaskMastery(

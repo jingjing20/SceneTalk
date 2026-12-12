@@ -1,3 +1,4 @@
+import { readVerificationStatus } from '../review/mastery-derivation.service';
 import {
   BadRequestException,
   Injectable,
@@ -80,6 +81,9 @@ export interface KnowledgeSourceDto {
 }
 
 export interface KnowledgeEvidenceDto {
+  reviewMode: 'blind' | 'drill' | null;
+  targetDemonstrated: boolean | null;
+  targetVerificationStatus: string | null;
   evidenceId: string;
   sourceType: EvidenceSourceType;
   assistanceLevel: AssistanceLevel;
@@ -406,6 +410,9 @@ export class KnowledgeService {
         const feedback = extractFeedbackSummary(ev.feedbackJson);
         return {
           evidenceId: ev.id,
+          reviewMode: ev.reviewMode,
+          targetDemonstrated: ev.targetDemonstrated,
+          targetVerificationStatus: readVerificationStatus(ev.feedbackJson),
           sourceType: ev.sourceType,
           assistanceLevel: ev.assistanceLevel,
           outcome: ev.outcome,
@@ -711,5 +718,11 @@ function extractFeedbackSummary(json: Prisma.JsonValue): {
     typeof record.naturalRewrite === 'string' && record.naturalRewrite.trim().length > 0
       ? record.naturalRewrite.trim()
       : null;
+  // The review screen has its own transcript card. Keep the heard variant
+  // visible on the timeline too, without duplicating it on older attempts.
+  const transcript = typeof record.variantText === 'string' ? record.variantText.trim() : '';
+  if (transcript && overallFeedback && !overallFeedback.includes(transcript)) {
+    return { overallFeedback: overallFeedback + '\n原文：「' + transcript + '」', naturalRewrite };
+  }
   return { overallFeedback, naturalRewrite };
 }

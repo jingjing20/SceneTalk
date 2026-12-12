@@ -47,6 +47,7 @@ describe('ReviewService (I5)', () => {
         update: jest.fn(),
       },
       errorRecord: {
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
       },
       $transaction: jest.fn(),
@@ -160,7 +161,8 @@ describe('ReviewService (I5)', () => {
     prisma.knowledgeItem.findFirst.mockResolvedValue({
       id: K_ID,
       userId: USER_A,
-      expression: "I'm staying here for a week.",
+      expression: "I'm staying here for five days.",
+      usageSlot: 'sentence',
       masteryState: KnowledgeMasteryState.assisted,
       nextReviewAt: now,
       user: { profile: { selfAssessedLevel: 'beginner' } },
@@ -169,6 +171,8 @@ describe('ReviewService (I5)', () => {
     prisma.evidenceRecord.findUnique.mockResolvedValue(null);
     evaluator.evaluate.mockResolvedValue({
       outcome: 'pass',
+      usedTargetExpression: true,
+      matchedUserSegment: "I'm staying here for five days.",
       overallFeedback: '无提示表达非常准确！',
       naturalRewrite: "I'm staying here for five days.",
       corrections: [],
@@ -189,6 +193,7 @@ describe('ReviewService (I5)', () => {
     });
 
     const result = await service.submitReviewAttempt(USER_A, K_ID, {
+      reviewMode: 'blind',
       itemType: 'speaking_recall',
       promptZh: '告诉前台你打算在京都待五天。',
       referenceAnswerEn: "I'm staying here for five days.",
@@ -201,6 +206,8 @@ describe('ReviewService (I5)', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           sourceType: EvidenceSourceType.review,
+          reviewMode: 'blind',
+          targetDemonstrated: true,
           knowledgeItemId: K_ID,
           assistanceLevel: AssistanceLevel.none,
         }),
@@ -639,7 +646,13 @@ describe('ReviewService (I5)', () => {
     expect(sttClient.transcribe).not.toHaveBeenCalled();
   });
 
-  it('I9 listening review attempt grades deterministically, writes review evidence without ErrorRecord or AI calls', async () => {
+  it.each([
+    [null, 'retained', 168, '听懂了'],
+    ['early', 'independent', 72, '尚未达到晋升间隔'],
+    ['recent_drill', 'independent', 72, '刚做过强化练习'],
+  ] as const)('grades listening and replays feedback without AI or ErrorRecord (%s)', async (
+    promotionBlock, newMasteryState, scheduledIntervalHours, message,
+  ) => {
     const { prisma, aiQuota, evaluator, masteryDerivation, service } = createDeps();
     const now = new Date('2026-12-10T08:00:00.000Z');
     const listeningJson = {
@@ -657,7 +670,8 @@ describe('ReviewService (I5)', () => {
       suggestedResponses: [{ en: 'Basic is fine.', zh: '基础险就好。' }],
     };
 
-    prisma.knowledgeItem.findFirst.mockResolvedValueOnce({
+    prisma.knowledgeItem.findFirst.mockResolvedValue({
+      expression: 'Do you want full coverage?',
       id: K_ID,
       userId: USER_A,
       kind: KnowledgeKind.listening_intent,
@@ -680,23 +694,34 @@ describe('ReviewService (I5)', () => {
     prisma.evidenceRecord.update.mockResolvedValueOnce({});
     masteryDerivation.recomputeKnowledgeItem.mockResolvedValueOnce({
       previousMasteryState: KnowledgeMasteryState.independent,
-      newMasteryState: KnowledgeMasteryState.retained,
-      nextReviewAt: new Date('2026-12-17T08:00:00.000Z'),
-      scheduledIntervalHours: 168,
+      newMasteryState,
+      promotionBlock,
+      nextReviewAt: new Date(now.getTime() + scheduledIntervalHours * 3600000),
+      scheduledIntervalHours,
     });
 
-    const result = await service.submitReviewAttempt(USER_A, K_ID, {
+    const body = {
       answerType: 'listening_choice',
       variantId: 'v2',
       selectedOptionId: 'a',
       usedAssistance: false,
+      reviewMode: 'blind',
       idempotencyKey: IDEM_1,
+    };
+    const result = await service.submitReviewAttempt(USER_A, K_ID, body);
+    const { data } = prisma.evidenceRecord.update.mock.calls[0][0];
+    expect(result.overallFeedback).toContain(message);
+    expect(data.feedbackJson.overallFeedback).toEqual(result.overallFeedback);
+    prisma.evidenceRecord.findUnique.mockResolvedValue({
+      ...prisma.evidenceRecord.create.mock.calls[0][0].data,
+      id: 'ev-listen-rev-1', createdAt: now, ...data,
     });
-
+    expect(await service.submitReviewAttempt(USER_A, K_ID, body)).toEqual(result);
+    expect(prisma.evidenceRecord.create).toHaveBeenCalledTimes(1);
     expect(result.outcome).toBe(EvidenceOutcome.pass);
     expect(result.correctOptionId).toBe('a');
-    expect(result.newMasteryState).toBe(KnowledgeMasteryState.retained);
-    expect(result.scheduledIntervalHours).toBe(168);
+    expect(result.newMasteryState).toBe(newMasteryState);
+    expect(result.scheduledIntervalHours).toBe(scheduledIntervalHours);
     expect(result.variants).toHaveLength(2);
     expect(aiQuota.assertAndConsume).not.toHaveBeenCalled();
     expect(evaluator.evaluate).not.toHaveBeenCalled();
@@ -913,5 +938,109 @@ describe('ReviewService (I5)', () => {
       goalMet: false,
       sessionItemIds: ['expr-1', 'listen-1'],
     });
+  });
+
+  it('keeps drill errors in the notebook and replays the first verification unchanged', async () => {
+    const { prisma, evaluator, service } = createDeps();
+    prisma.knowledgeItem.findFirst.mockResolvedValue({
+      id: K_ID, userId: USER_A, expression: 'look after', usageSlot: 'phrase',
+      masteryState: 'retained', nextReviewAt: null, user: {}, lessonLinks: [],
+    });
+    evaluator.evaluate.mockResolvedValue({
+      outcome: 'partial', overallFeedback: '这个搭配需要调整。', naturalRewrite: 'I look after him.',
+      usedTargetExpression: true, matchedUserSegment: 'look after',
+      corrections: [{category: 'grammar', originalSegment: 'he', suggestedSegment: 'him', reasonZh: '这里需要使用宾格。'}],
+    });
+    prisma.evidenceRecord.create.mockImplementation(({data}: {data: object}) =>
+      ({...data, id: 'new', createdAt: new Date()}));
+    const body = {
+      reviewMode: 'drill', itemType: 'speaking_recall', promptZh: '他由谁照看？',
+      referenceAnswerEn: 'I look after him.', userAnswer: 'I look after he.',
+      assistanceLevel: 'none', idempotencyKey: IDEM_1,
+    };
+    const result = await service.submitReviewAttempt(USER_A, K_ID, body);
+    expect(result).toMatchObject({
+      reviewMode: 'drill', assistanceLevel: 'hint', targetDemonstrated: false,
+      targetVerificationStatus: 'not_applicable', matchedUserSegment: null,
+    });
+    expect(prisma.errorRecord.create).toHaveBeenCalledTimes(1);
+    const inserted = prisma.evidenceRecord.create.mock.results[0].value;
+    const updated = prisma.evidenceRecord.update.mock.calls[0][0].data;
+    prisma.evidenceRecord.findUnique.mockResolvedValue({...inserted, ...updated});
+    expect(await service.submitReviewAttempt(USER_A, K_ID, body)).toEqual(result);
+    expect(evaluator.evaluate).toHaveBeenCalledTimes(1);
+    await expect(service.submitReviewAttempt(USER_A, K_ID, {...body, reviewMode:'auto'}))
+      .rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('keeps priority tied to the last decisive event, independently of displayed corrections', async () => {
+    const { prisma, service } = createDeps();
+    const time = (hour: number) => new Date(hour * 3600000);
+    const failure = {
+      id: '1', createdAt: time(1), sourceType: 'review', reviewMode: 'blind',
+      outcome: 'fail', assistanceLevel: 'none', targetDemonstrated: null, feedbackJson: {},
+    };
+    const clean = { ...failure, id: '2', createdAt: time(2), outcome: 'pass' };
+    const neutral = { ...clean, id: '3', createdAt: time(3) };
+    const historicalError = { createdAt: time(1), errorCategory: 'grammar' };
+    const cases = [
+      ['synonym', [failure, clean, { ...neutral, targetDemonstrated: false }], false],
+      ['verification', [failure, clean, {
+        ...neutral, feedbackJson: { targetVerificationStatus: 'verification_failed' },
+      }], false],
+      ['legacy', [failure, { ...neutral, reviewMode: null }], true],
+      ['listening', [failure, { ...neutral, assistanceLevel: 'hint' }], true],
+      ['conversation', [clean], true],
+      ['cleared', [clean], false],
+    ] as const;
+    prisma.knowledgeItem.findMany.mockResolvedValue(cases.map(([id, events]) => ({
+      id, masteryState: 'assisted', updatedAt: time(3), nextReviewAt: time(4),
+      lessonLinks: [], evidenceRecords: [...events].reverse(),
+      errorRecords: id === 'listening' ? [] : [historicalError],
+    })));
+    prisma.errorRecord.findMany.mockResolvedValue([
+      { knowledgeItemId: 'conversation', id: '3', createdAt: time(2) },
+      { knowledgeItemId: 'cleared', id: '1', createdAt: time(2) },
+    ]);
+    const queue = await service.getReviewQueue(USER_A);
+    for (const [id, , unresolved] of cases) {
+      const item = queue.dueItems.find(entry => entry.knowledgeItemId === id);
+      expect(item?.priorityReason).toBe(unresolved ? 'recent_error' : 'needs_independent');
+    }
+    const { evidenceRecords } = prisma.knowledgeItem.findMany.mock.calls[0][0].include;
+    expect(evidenceRecords.take).toBe(1);
+    expect(evidenceRecords.where.AND[0].OR).toEqual([
+      { outcome: { in: ['partial', 'fail'] } },
+      expect.objectContaining({
+        outcome: 'pass', assistanceLevel: 'none',
+        AND: expect.arrayContaining([
+          { OR: [{ sourceType: { not: 'review' } }, { reviewMode: 'blind' }] },
+          { OR: [{ targetDemonstrated: true }, { targetDemonstrated: null }] },
+          { OR: expect.arrayContaining([
+            { feedbackJson: { path: ['targetVerificationStatus'], not: 'verification_failed' } },
+          ]) },
+        ]),
+      }),
+    ]);
+  });
+
+  it('uses only blind reviews for both totals and keeps null modes in non-drill filters', async () => {
+    const { prisma, service } = createDeps();
+    const now = new Date();
+    const events = ['blind', 'drill', null].map((reviewMode, i) => ({
+      reviewMode, createdAt: now, knowledgeItemId: String(i),
+    }));
+    prisma.evidenceRecord.findMany.mockImplementation(
+      ({where}: {where: {reviewMode?: string}}) => events.filter(e =>
+        !where.reviewMode || e.reviewMode === where.reviewMode),
+    );
+    const summary = await service.getReviewSummary(USER_A);
+    expect(summary.dailyProgress.completedReviewCountToday).toBe(1);
+    expect(summary.dailyProgress.streakDays).toBeGreaterThan(0);
+    expect((await service.getReviewQueue(USER_A)).dailyPlan.completedTodayCount).toBe(1);
+    const { evidenceRecords, errorRecords } = prisma.knowledgeItem.findMany.mock.calls[0][0].include;
+    const modes = [{reviewMode: null}, {reviewMode: {not: 'drill'}}];
+    expect(evidenceRecords.where.OR).toEqual(modes);
+    expect(errorRecords.where.evidence.OR).toEqual(modes);
   });
 });

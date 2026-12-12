@@ -1,3 +1,4 @@
+import { verifyTargetDemonstration } from '../modules/learning/target-verification';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AiInvalidOutputError } from './ai-errors';
 import {
@@ -65,7 +66,7 @@ export class ConversationCoachService {
     const validLessonIds = new Set(
       (input.scenarioTasks ?? []).map((task) => task.lessonId),
     );
-    return this.executeWithRepairRetry(
+    const result = await this.executeWithRepairRetry(
       'evaluation',
       CONVERSATION_EVAL_SYSTEM_PROMPT,
       userPrompt,
@@ -75,6 +76,19 @@ export class ConversationCoachService {
           validLessonIds,
         }),
     );
+    const utterances = input.transcript.filter(t => t.speaker === 'user').map(t => t.textEn);
+    const seen = new Set<string>();
+    const demonstratedKnowledgeItems = result.demonstratedKnowledgeItems.filter(candidate => {
+      const id = candidate.knowledgeItemId;
+      const item = input.knowledgeItems.find(k => k.id === id);
+      if (!item || seen.has(id)) return false;
+      // Each knowledge item is graded separately from the session outcome.
+      const verified = verifyTargetDemonstration(item, candidate.matchedUtteranceSegment,
+        utterances, 'pass', result.corrections.some(c => c.knowledgeItemId === id));
+      if (verified.passed) seen.add(id);
+      return verified.passed;
+    });
+    return { ...result, demonstratedKnowledgeItems, demonstratedKnowledgeItemIds: [...seen] };
   }
 
   private async executeWithRepairRetry<T>(

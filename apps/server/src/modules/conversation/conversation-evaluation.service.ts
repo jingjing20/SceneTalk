@@ -131,8 +131,8 @@ export class ConversationEvaluationService {
     const validExpressionIds = new Set(
       context.knowledgeItems.map((item) => item.id),
     );
-    const filteredDemonstratedIds = evaluation.demonstratedKnowledgeItemIds.filter(
-      (id) => validExpressionIds.has(id),
+    const demonstratedItems = (evaluation.demonstratedKnowledgeItems ?? []).filter(
+      item => validExpressionIds.has(item.knowledgeItemId),
     );
 
     const summaryFeedback: ConversationSummaryFeedbackDto = {
@@ -145,7 +145,8 @@ export class ConversationEvaluationService {
         passed: item.passed,
         evidenceZh: item.evidenceZh,
       })),
-      demonstratedKnowledgeItemIds: filteredDemonstratedIds,
+      demonstratedItems,
+      demonstratedKnowledgeItemIds: demonstratedItems.map(item => item.knowledgeItemId),
       corrections: evaluation.corrections.map((c) => ({
         category: c.category as ErrorCategory,
         originalSegment: c.originalSegment,
@@ -228,7 +229,7 @@ export class ConversationEvaluationService {
           });
         }
 
-        for (const knowledgeItemId of summaryFeedback.demonstratedKnowledgeItemIds) {
+        for (const { knowledgeItemId, matchedUtteranceSegment } of demonstratedItems) {
           touchedKnowledgeIds.add(knowledgeItemId);
           await tx.evidenceRecord.create({
             data: {
@@ -241,8 +242,11 @@ export class ConversationEvaluationService {
               sourceType: EvidenceSourceType.conversation,
               assistanceLevel: session.highestAssistanceLevel,
               userAnswer: userAnswerSummary,
+              targetDemonstrated: true,
               outcome: EvidenceOutcome.pass,
               feedbackJson: {
+                targetVerificationStatus: 'verified',
+                matchedUtteranceSegment,
                 demonstratedInSessionId: session.id,
                 mode,
               } as Prisma.InputJsonValue,
@@ -327,6 +331,7 @@ export class ConversationEvaluationService {
       overallFeedback: summaryFeedback.overallFeedback,
       strengths: summaryFeedback.strengths,
       checklist: summaryFeedback.checklist,
+      demonstratedItems,
       demonstratedKnowledgeItemIds: summaryFeedback.demonstratedKnowledgeItemIds,
       corrections: summaryFeedback.corrections,
       completedAt: completedAt.toISOString(),
@@ -363,6 +368,7 @@ export class ConversationEvaluationService {
       overallFeedback: cached.overallFeedback,
       strengths: cached.strengths,
       checklist: cached.checklist,
+      demonstratedItems: cached.demonstratedItems,
       demonstratedKnowledgeItemIds: cached.demonstratedKnowledgeItemIds,
       corrections: cached.corrections,
       completedAt: (session.completedAt ?? session.updatedAt).toISOString(),

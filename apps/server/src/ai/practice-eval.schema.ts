@@ -30,9 +30,15 @@ export const practiceEvaluationOutputSchema = z
     outcome: z.enum(['pass', 'partial', 'fail']),
     overallFeedback: z.string().trim().min(8).max(220),
     naturalRewrite: englishString(4, 220, 'naturalRewrite'),
+    usedTargetExpression: z.boolean(),
+    matchedUserSegment: englishString(1, 220, 'matchedUserSegment').nullable(),
     corrections: z.array(practiceCorrectionSchema).max(6),
   })
   .superRefine((data, ctx) => {
+    if (data.usedTargetExpression !== (data.matchedUserSegment !== null)) {
+      ctx.addIssue({ code: 'custom', path: ['matchedUserSegment'],
+        message: 'Provide a learner quote exactly when usedTargetExpression is true' });
+    }
     if (
       (data.outcome === 'partial' || data.outcome === 'fail') &&
       data.corrections.length === 0
