@@ -7,6 +7,8 @@ export interface PracticeEvalPromptInput {
   partnerLineEn?: string | null;
   referenceAnswerEn: string;
   assistanceLevel: 'none' | 'hint' | 'full_reference';
+  targetExpression?: string;
+  targetUsageSlot?: 'phrase' | 'sentence' | 'pattern';
   userAnswer: string;
 }
 
@@ -33,11 +35,16 @@ Semantic Grading Rules:
      * When outcome is "partial" or "fail", naturalRewrite MUST incorporate the fixes and differ from <user_answer>.
      * When outcome is "pass" and <user_answer> is already natural, prefer offering a genuinely different, equally natural idiomatic phrasing for the same intent (e.g., an alternative native expression or sentence pattern) rather than echoing <user_answer> verbatim.
 
+4. Separately identify whether the learner actually used the target expression in <user_answer>. Preserve required particles and prepositions. Allow inflections and slot filling. "responsible employee" does not show "be responsible for", and "look for" does not show "look after". For a paraphrase, mark false even when the outcome is pass, and preferably include the target in naturalRewrite. When no target is supplied, return false and null. Never quote the task or your rewrite.
+   - If usedTargetExpression is true, copy the ENTIRE learner sentence containing it verbatim when it fits in 220 characters. Include the subject, contracted auxiliaries (especially forms of be, do, have), intervening modifiers and required particles. For longer sentences copy a continuous span including all these parts. Never shorten to just the adjective or verb stem. Do not add corrections for a correct sentence.
+
 Output ONLY a single valid JSON object matching this exact schema:
 {
   "outcome": "pass" | "partial" | "fail",
   "overallFeedback": "8-220 chars Chinese feedback",
   "naturalRewrite": "Natural spoken English rewrite (4-220 chars)",
+  "usedTargetExpression": true | false,
+  "matchedUserSegment": "contiguous exact quote from the learner, 1-220 chars if true" | null,
   "corrections": [
     {
       "category": "grammar" | "word_choice" | "chinglish" | "missing_info" | "tone",
@@ -56,6 +63,9 @@ export function buildPracticeEvalUserPrompt(input: PracticeEvalPromptInput): str
     `Task prompt (Chinese): ${input.promptZh}`,
   ];
 
+  if (input.targetExpression) {
+    parts.push(`Target expression (${input.targetUsageSlot}): ${input.targetExpression}`);
+  }
   if (input.goalDescription) {
     parts.push(`Lesson communication goal: ${input.goalDescription}`);
   }

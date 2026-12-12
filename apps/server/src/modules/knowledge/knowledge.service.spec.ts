@@ -493,11 +493,21 @@ describe('KnowledgeService (I8)', () => {
       lastReviewedAt: null,
       nextReviewAt: null,
       lessonLinks: [],
-      evidenceRecords: [],
+      evidenceRecords: [
+        '刚做过强化练习，本次计为巩固。',
+        '听懂了！原文：「Want full protection?」',
+      ].map((overallFeedback, i) => ({
+        id: String(i), createdAt: new Date(), sourceType: 'review',
+        feedbackJson: { overallFeedback, variantText: 'Want full protection?' },
+      })),
       errorRecords: [],
     });
 
     const detail = await service.getItemDetail(USER_A, ITEM_1);
+    expect(detail.evidences.map(e => e.overallFeedback)).toEqual([
+      '刚做过强化练习，本次计为巩固。\n原文：「Want full protection?」',
+      '听懂了！原文：「Want full protection?」',
+    ]);
     expect(detail.kind).toBe(KnowledgeKind.listening_intent);
     expect(detail.variants).toHaveLength(2);
     expect(detail.suggestedResponses).toHaveLength(1);

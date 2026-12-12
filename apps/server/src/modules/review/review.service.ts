@@ -1,3 +1,4 @@
+import { classifyTarget, VerificationStatus } from '../learning/target-verification';
 import {
   BadRequestException,
   ConflictException,
@@ -19,6 +20,7 @@ import {
   LessonProgressStatus,
   LessonSection,
   Prisma,
+  ReviewMode,
 } from '@prisma/client';
 import { z } from 'zod';
 import { AiInvalidOutputError, AiTimeoutError } from '../../ai/ai-errors';
@@ -43,11 +45,13 @@ import {
   StoredListeningJson,
 } from '../learning/listening.types';
 import { DEFAULT_DAILY_REVIEW_LIMIT } from '../profile/profile.service';
-import { MasteryDerivationService } from './mastery-derivation.service';
+import { MasteryDerivationService, masteryEvidenceSelect, toMasteryEvent } from './mastery-derivation.service';
 import {
   classifyReviewPriority,
   computeStreakDays,
+  DerivedKnowledgeMastery,
   getLocalDayRangeUtc,
+  hasUnresolvedError,
   ReviewPriorityReason,
   selectDailyReviewSession,
 } from './mastery-rules';
@@ -56,6 +60,44 @@ import {
   submitListeningReviewAttemptSchema,
   submitReviewAttemptSchema,
 } from './review.dto';
+
+const nonDrill = {
+  OR: [{ reviewMode: null }, { reviewMode: { not: ReviewMode.drill } }],
+};
+
+// Filter before take: 1 so neutral answers cannot hide an earlier decision.
+// PostgreSQL returns SQL NULL for missing JSON paths in historical evidence.
+const changesErrorState: Prisma.EvidenceRecordWhereInput = {
+  OR: [
+    { outcome: { in: ['partial', 'fail'] } },
+    {
+      outcome: 'pass',
+      assistanceLevel: 'none',
+      AND: [
+        { OR: [{ sourceType: { not: 'review' } }, { reviewMode: 'blind' }] },
+        { OR: [{ targetDemonstrated: true }, { targetDemonstrated: null }] },
+        { OR: [
+          { feedbackJson: { path: ['targetVerificationStatus'], equals: Prisma.DbNull } },
+          { feedbackJson: { path: ['targetVerificationStatus'], not: 'verification_failed' } },
+        ] },
+      ],
+    },
+  ],
+};
+
+function promotionFeedback(block: DerivedKnowledgeMastery['promotionBlock'] | undefined) {
+  if (block === 'recent_drill') {
+    return '刚做过强化练习，本次计为巩固，间隔后再独立复验。';
+  }
+  if (block === 'early') {
+    return '尚未达到晋升间隔，本次保持等级并重新起算复验时间。';
+  }
+  return '';
+}
+
+function effectiveAssistance(mode: ReviewMode | null, level: AssistanceLevel) {
+  return mode === 'drill' && level === 'none' ? 'hint' : level;
+}
 
 const uuidSchema = z.string().uuid();
 const REVIEW_PROMPT_CACHE_TTL_SECONDS = 60 * 60 * 24;
@@ -131,6 +173,7 @@ export interface DailyReviewPlanDto {
 export interface ReviewSummaryResponse {
   dueCount: number;
   recentErrorCount: number;
+  dueBreakdown: { recentErrorCount: number; needsIndependentCount: number; scheduledDueCount: number };
   assistedCount: number;
   independentCount: number;
   retainedCount: number;
@@ -186,6 +229,11 @@ export type ReviewPromptResponse =
   | ListeningReviewPromptResponse;
 
 export interface ReviewAttemptResponse {
+  reviewMode: ReviewMode | null;
+  targetDemonstrated: boolean | null;
+  targetVerificationStatus: VerificationStatus;
+  targetExpression: string;
+  matchedUserSegment: string | null;
   evidenceId: string;
   outcome: EvidenceOutcome;
   assistanceLevel: AssistanceLevel;
@@ -206,6 +254,8 @@ export interface ReviewAttemptResponse {
 }
 
 interface StoredReviewFeedbackJson {
+  targetVerificationStatus?: VerificationStatus;
+  matchedUserSegment?: string | null;
   overallFeedback?: string;
   naturalRewrite?: string;
   corrections?: ReviewCorrectionDto[];
@@ -271,6 +321,11 @@ export class ReviewService {
     return {
       dueCount: dueItems.length,
       recentErrorCount,
+      dueBreakdown: {
+        recentErrorCount,
+        needsIndependentCount: dueItems.filter(i => i.priorityReason === 'needs_independent').length,
+        scheduledDueCount: dueItems.filter(i => i.priorityReason === 'scheduled_due').length,
+      },
       assistedCount,
       independentCount,
       retainedCount,
@@ -374,7 +429,7 @@ export class ReviewService {
           },
         },
         errorRecords: {
-          where: { userId },
+          where: { userId, evidence: nonDrill },
           orderBy: { createdAt: 'desc' },
           take: 1,
         },
@@ -570,9 +625,10 @@ export class ReviewService {
       partnerLineEn,
       referenceAnswerEn,
       userAnswer,
-      assistanceLevel,
+      reviewMode = null,
       idempotencyKey,
     } = parsed.data;
+    const assistanceLevel = effectiveAssistance(reviewMode, parsed.data.assistanceLevel);
 
     const existing = await this.prisma.evidenceRecord.findUnique({
       where: {
@@ -585,7 +641,7 @@ export class ReviewService {
       },
     });
     if (existing) {
-      return this.mapStoredReviewAttempt(existing, item.masteryState, item.nextReviewAt);
+      return this.mapStoredReviewAttempt(existing, item.expression, item.masteryState, item.nextReviewAt);
     }
 
     await this.aiQuota.assertAndConsume();
@@ -599,6 +655,8 @@ export class ReviewService {
         lessonTitle: linkedLesson?.title ?? item.expression,
         goalDescription:
           linkedLesson?.communicationTask?.goalDescription ?? null,
+        targetExpression: item.expression,
+        targetUsageSlot: item.usageSlot,
         itemType: itemType as ReviewExpressionItemType,
         promptZh,
         partnerLineEn: partnerLineEn ?? null,
@@ -610,6 +668,7 @@ export class ReviewService {
       throw this.mapAiError(error);
     }
 
+    const verification = classifyTarget(item, userAnswer, evaluation);
     const corrections: ReviewCorrectionDto[] = evaluation.corrections.map((c) => ({
       category: c.category as ErrorCategory,
       originalSegment: c.originalSegment,
@@ -629,10 +688,14 @@ export class ReviewService {
             knowledgeItemId: item.id,
             idempotencyKey,
             sourceType: EvidenceSourceType.review,
-            assistanceLevel: assistanceLevel as AssistanceLevel,
+            reviewMode,
+            targetDemonstrated: verification.targetDemonstrated,
+            assistanceLevel,
             userAnswer,
             outcome: evaluation.outcome as EvidenceOutcome,
             feedbackJson: {
+              targetVerificationStatus: verification.targetVerificationStatus,
+              matchedUserSegment: verification.matchedUserSegment,
               overallFeedback: evaluation.overallFeedback,
               naturalRewrite: evaluation.naturalRewrite,
               corrections,
@@ -672,11 +735,18 @@ export class ReviewService {
         const scheduledIntervalHours =
           masteryUpdate?.scheduledIntervalHours ?? null;
 
+        const feedback = [
+          promotionFeedback(masteryUpdate?.promotionBlock),
+          evaluation.overallFeedback,
+        ].filter(Boolean).join('\n');
+
         await tx.evidenceRecord.update({
           where: { id: createdEvidence.id },
           data: {
             feedbackJson: {
-              overallFeedback: evaluation.overallFeedback,
+              targetVerificationStatus: verification.targetVerificationStatus,
+              matchedUserSegment: verification.matchedUserSegment,
+              overallFeedback: feedback,
               naturalRewrite: evaluation.naturalRewrite,
               corrections,
               previousMasteryState,
@@ -690,6 +760,7 @@ export class ReviewService {
         return {
           evidence: createdEvidence,
           recomputed: {
+            overallFeedback: feedback,
             previousMasteryState,
             newMasteryState,
             nextReviewAt: nextReviewAtIso,
@@ -718,6 +789,7 @@ export class ReviewService {
           });
           return this.mapStoredReviewAttempt(
             persisted,
+            item.expression,
             latestItem?.masteryState ?? item.masteryState,
             latestItem?.nextReviewAt ?? item.nextReviewAt,
           );
@@ -729,11 +801,14 @@ export class ReviewService {
     await this.clearCachedReviewPrompt(userId, item.id);
 
     return {
+      reviewMode,
+      ...verification,
+      targetExpression: item.expression,
       evidenceId: evidence.id,
       outcome: evidence.outcome,
       assistanceLevel: evidence.assistanceLevel,
       userAnswer: evidence.userAnswer,
-      overallFeedback: evaluation.overallFeedback,
+      overallFeedback: recomputed.overallFeedback,
       naturalRewrite: evaluation.naturalRewrite,
       corrections,
       previousMasteryState: recomputed.previousMasteryState,
@@ -758,20 +833,16 @@ export class ReviewService {
         evidenceRecords: {
           where: {
             userId,
-            sourceType: {
-              in: [EvidenceSourceType.practice, EvidenceSourceType.review],
-            },
+            ...nonDrill,
+            sourceType: { in: ['practice', 'review', 'conversation'] },
+            AND: [changesErrorState],
           },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 1,
-          select: {
-            outcome: true,
-            assistanceLevel: true,
-            createdAt: true,
-          },
+          select: masteryEvidenceSelect,
         },
         errorRecords: {
-          where: { userId },
+          where: { userId, evidence: nonDrill },
           orderBy: { createdAt: 'desc' },
           take: 1,
           select: {
@@ -785,6 +856,20 @@ export class ReviewService {
       },
     });
 
+    // Conversation corrections point to a session, not an item-level attempt.
+    // Keep them independent of the last correction shown on the card.
+    const conversationErrors = await this.prisma.errorRecord.findMany({
+      where: {
+        userId,
+        knowledgeItemId: { not: null },
+        evidence: { ...nonDrill, sourceType: 'conversation' },
+      },
+      distinct: ['knowledgeItemId'],
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { knowledgeItemId: true, id: true, createdAt: true },
+    });
+    const lastConversationError = new Map(conversationErrors.map(e => [e.knowledgeItemId, e]));
+
     const dueWithRank: Array<{
       rank: number;
       nextReviewMs: number;
@@ -794,25 +879,16 @@ export class ReviewService {
     const masteredItems: ReviewQueueItemDto[] = [];
 
     for (const item of items) {
-      const latestEv = item.evidenceRecords[0] ?? null;
       const latestErr = item.errorRecords[0] ?? null;
-
-      const latestPassedCleanly =
-        latestEv?.outcome === EvidenceOutcome.pass &&
-        latestEv.assistanceLevel === AssistanceLevel.none;
-      const errIsNewerThanLastCleanPass =
-        latestErr !== null &&
-        (!latestPassedCleanly ||
-          latestErr.createdAt.getTime() > latestEv.createdAt.getTime());
-      const hasUnresolvedError =
-        (latestEv !== null &&
-          (latestEv.outcome === EvidenceOutcome.fail ||
-            latestEv.outcome === EvidenceOutcome.partial)) ||
-        errIsNewerThanLastCleanPass;
+      const events = item.evidenceRecords.map(toMasteryEvent);
+      const correction = lastConversationError.get(item.id);
+      if (correction) {
+        events.push({ kind: 'conversation_error', id: correction.id, createdAt: correction.createdAt });
+      }
 
       const classified = classifyReviewPriority({
         masteryState: item.masteryState,
-        hasUnresolvedError,
+        hasUnresolvedError: hasUnresolvedError(events),
         nextReviewAt: item.nextReviewAt,
         now,
       });
@@ -897,6 +973,7 @@ export class ReviewService {
         where: {
           userId,
           sourceType: EvidenceSourceType.review,
+          reviewMode: 'blind',
           knowledgeItemId: { not: null },
           createdAt: { gte: startUtc, lt: endUtc },
         },
@@ -1102,6 +1179,7 @@ export class ReviewService {
     userId: string,
     item: {
       id: string;
+      expression: string;
       meaningZh: string;
       usageNote: string;
       listeningJson: Prisma.JsonValue;
@@ -1132,7 +1210,7 @@ export class ReviewService {
       });
     }
 
-    const { variantId, selectedOptionId, usedAssistance, idempotencyKey } =
+    const { variantId, selectedOptionId, reviewMode = null, idempotencyKey } =
       parsed.data;
 
     const variant = listening.variants.find((v) => v.id === variantId);
@@ -1175,16 +1253,15 @@ export class ReviewService {
       selectedOptionId === listening.correctOptionId
         ? EvidenceOutcome.pass
         : EvidenceOutcome.fail;
-    const assistanceLevel = usedAssistance
-      ? AssistanceLevel.hint
-      : AssistanceLevel.none;
+    const assistanceLevel = effectiveAssistance(reviewMode, parsed.data.assistanceLevel);
     const overallFeedback =
       outcome === EvidenceOutcome.pass
-        ? `听懂了！原文：「${variant.text}」`
-        : `原文：「${variant.text}」，对照全部变体再熟悉一下。`;
+        ? '听懂了对方的意思，试着用自己的话回应。'
+        : '对照原文和其他说法，再听一遍。';
     const linkedLesson = item.lessonLinks[0]?.lesson ?? null;
 
     const baseFeedback = {
+      targetVerificationStatus: 'not_applicable',
       variantId: variant.id,
       variantText: variant.text,
       selectedOptionId,
@@ -1206,6 +1283,8 @@ export class ReviewService {
             idempotencyKey,
             sourceType: EvidenceSourceType.review,
             assistanceLevel,
+            reviewMode,
+            targetDemonstrated: null,
             userAnswer: selectedOption.textZh,
             outcome,
             feedbackJson: baseFeedback as unknown as Prisma.InputJsonValue,
@@ -1229,11 +1308,13 @@ export class ReviewService {
         const scheduledIntervalHours =
           masteryUpdate?.scheduledIntervalHours ?? null;
 
+        const feedback = promotionFeedback(masteryUpdate?.promotionBlock) || overallFeedback;
         await tx.evidenceRecord.update({
           where: { id: createdEvidence.id },
           data: {
             feedbackJson: {
               ...baseFeedback,
+              overallFeedback: feedback,
               previousMasteryState,
               newMasteryState,
               nextReviewAt: nextReviewAtIso,
@@ -1244,6 +1325,7 @@ export class ReviewService {
 
         return {
           evidence: createdEvidence,
+          overallFeedback: feedback,
           previousMasteryState,
           newMasteryState,
           nextReviewAt: nextReviewAtIso,
@@ -1252,11 +1334,16 @@ export class ReviewService {
       });
 
       return {
+        reviewMode,
+        targetDemonstrated: null,
+        targetVerificationStatus: 'not_applicable',
+        targetExpression: item.expression,
+        matchedUserSegment: null,
         evidenceId: saved.evidence.id,
         outcome: saved.evidence.outcome,
         assistanceLevel: saved.evidence.assistanceLevel,
         userAnswer: saved.evidence.userAnswer,
-        overallFeedback,
+        overallFeedback: saved.overallFeedback,
         naturalRewrite: '',
         corrections: [],
         previousMasteryState: saved.previousMasteryState,
@@ -1309,9 +1396,12 @@ export class ReviewService {
       assistanceLevel: AssistanceLevel;
       userAnswer: string;
       feedbackJson: unknown;
+      reviewMode: ReviewMode | null;
+      targetDemonstrated: boolean | null;
       createdAt: Date;
     },
     item: {
+      expression: string;
       meaningZh: string;
       usageNote: string;
       masteryState: KnowledgeMasteryState;
@@ -1321,6 +1411,7 @@ export class ReviewService {
   ): ReviewAttemptResponse {
     const base = this.mapStoredReviewAttempt(
       record,
+      item.expression,
       item.masteryState,
       item.nextReviewAt,
     );
@@ -1342,13 +1433,21 @@ export class ReviewService {
       assistanceLevel: AssistanceLevel;
       userAnswer: string;
       feedbackJson: unknown;
+      reviewMode: ReviewMode | null;
+      targetDemonstrated: boolean | null;
       createdAt: Date;
     },
+    targetExpression: string,
     fallbackMasteryState: KnowledgeMasteryState,
     fallbackNextReviewAt: Date | null,
   ): ReviewAttemptResponse {
     const fb = (record.feedbackJson ?? {}) as StoredReviewFeedbackJson;
     return {
+      reviewMode: record.reviewMode ?? null,
+      targetExpression,
+      targetDemonstrated: record.targetDemonstrated ?? null,
+      targetVerificationStatus: fb.targetVerificationStatus ?? 'not_applicable',
+      matchedUserSegment: fb.matchedUserSegment ?? null,
       evidenceId: record.id,
       outcome: record.outcome,
       assistanceLevel: record.assistanceLevel,

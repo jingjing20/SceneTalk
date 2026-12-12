@@ -259,9 +259,9 @@ export function extractScenarioExpressions(
 
 export function extractScenarioKnowledgeItems(
   lessons: MaterialLessonLike[],
-): Array<{ id: string; expression: string; meaningZh: string }> {
+): Array<{ id: string; expression: string; usageSlot?: 'phrase' | 'sentence' | 'pattern'; meaningZh: string }> {
   const seen = new Set<string>();
-  const items: Array<{ id: string; expression: string; meaningZh: string }> =
+  const items: Array<{ id: string; expression: string; usageSlot?: 'phrase' | 'sentence' | 'pattern'; meaningZh: string }> =
     [];
   for (const lesson of lessons) {
     const links = lesson.materials?.[0]?.knowledgeLinks ?? [];
@@ -274,6 +274,7 @@ export function extractScenarioKnowledgeItems(
         items.push({
           id: link.knowledgeItem.id,
           expression: link.knowledgeItem.expression,
+          usageSlot: link.knowledgeItem.usageSlot,
           meaningZh: link.knowledgeItem.meaningZh,
         });
       }
@@ -333,6 +334,7 @@ export function buildSessionPromptContext(session: {
       .map((link) => ({
         id: link.knowledgeItem.id,
         expression: link.knowledgeItem.expression,
+        usageSlot: link.knowledgeItem.usageSlot,
         meaningZh: link.knowledgeItem.meaningZh,
       })) ?? [];
 
@@ -382,6 +384,7 @@ export function parseSummaryFeedback(
     overallFeedback: obj.overallFeedback,
     strengths: Array.isArray(obj.strengths) ? obj.strengths : [],
     checklist: Array.isArray(obj.checklist) ? obj.checklist : [],
+    demonstratedItems: Array.isArray(obj.demonstratedItems) ? obj.demonstratedItems : [],
     demonstratedKnowledgeItemIds: Array.isArray(
       obj.demonstratedKnowledgeItemIds,
     )

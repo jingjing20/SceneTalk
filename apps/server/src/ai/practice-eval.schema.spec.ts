@@ -6,6 +6,7 @@ describe('Practice Evaluation AI Schema', () => {
       outcome: 'fail',
       overallFeedback: '这次回答偏题了，没有回应点餐需求。',
       naturalRewrite: 'A table for two, please.',
+      usedTargetExpression: false, matchedUserSegment: null,
       corrections: [],
     };
     const result = parseAndValidatePracticeEvaluation(JSON.stringify(invalid));
@@ -18,6 +19,7 @@ describe('Practice Evaluation AI Schema', () => {
       outcome: 'pass',
       overallFeedback: '表达非常自然礼貌，完全达到沟通目的。',
       naturalRewrite: 'Hi, could we get a table for two?',
+      usedTargetExpression: false, matchedUserSegment: null,
       corrections: [],
     };
     const result = parseAndValidatePracticeEvaluation(JSON.stringify(valid));

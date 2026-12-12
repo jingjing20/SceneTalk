@@ -75,7 +75,7 @@ function expandWordToCanonicalTokens(rawWord: string): string[] {
     .filter(Boolean);
 }
 
-function tokenizeCanonical(text: string): string[] {
+export function tokenizeCanonical(text: string): string[] {
   return text
     .trim()
     .split(/\s+/)

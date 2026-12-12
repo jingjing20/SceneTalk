@@ -31,6 +31,7 @@ export interface ConversationSummaryFeedbackDto {
   strengths: string[];
   checklist: ConversationChecklistItemDto[];
   demonstratedKnowledgeItemIds: string[];
+  demonstratedItems: Array<{ knowledgeItemId: string; matchedUtteranceSegment: string }>;
   corrections: ConversationCorrectionDto[];
 }
 
@@ -143,6 +144,7 @@ export interface FinishConversationResponse {
   strengths: string[];
   checklist: ConversationChecklistItemDto[];
   demonstratedKnowledgeItemIds: string[];
+  demonstratedItems: Array<{ knowledgeItemId: string; matchedUtteranceSegment: string }>;
   corrections: ConversationCorrectionDto[];
   completedAt: string;
 }
@@ -154,6 +156,7 @@ export interface MaterialLessonLike {
       knowledgeItem: {
         id: string;
         kind?: KnowledgeKind;
+        usageSlot?: 'phrase' | 'sentence' | 'pattern';
         expression: string;
         meaningZh: string;
         listeningJson?: unknown;

@@ -46,6 +46,7 @@ describe('conversation.schema', () => {
       outcome: 'partial',
       overallFeedback: '基本完成了对话，但还有几处语法需要改进。',
       strengths: ['能够用简短英文回答旅行目的。'],
+      demonstratedKnowledgeItems: [],
       corrections: [],
     });
 
@@ -59,6 +60,7 @@ describe('conversation.schema', () => {
       outcome: 'pass',
       overallFeedback: '沟通非常自然，你的发音评分 88/100 很不错。',
       strengths: ['完整回答了所有问题。'],
+      demonstratedKnowledgeItems: [],
       corrections: [],
     });
 
@@ -73,6 +75,7 @@ describe('conversation.schema', () => {
       outcome: 'partial',
       overallFeedback: '整体能听懂问题并回应，注意动词时态和介词。',
       strengths: ['态度礼貌，核心信息基本清楚。'],
+      demonstratedKnowledgeItems: [],
       corrections: [
         {
           category: 'grammar',
@@ -103,6 +106,7 @@ describe('conversation.schema', () => {
       overallFeedback: '表达非常自然，顺利完成了所有问题。',
       strengths: ['回答清晰。'],
       checklist: [],
+      demonstratedKnowledgeItems: [],
       corrections: [],
     });
     const emptyRes = parseAndValidateConversationEvaluation(
@@ -124,6 +128,7 @@ describe('conversation.schema', () => {
           evidenceZh: '未提到具体停留几天。',
         },
       ],
+      demonstratedKnowledgeItems: [],
       corrections: [],
     });
     const inconsistentRes = parseAndValidateConversationEvaluation(
@@ -154,7 +159,7 @@ describe('conversation.schema', () => {
           evidenceZh: '准确报出预订姓名和房型。',
         },
       ],
-      demonstratedKnowledgeItemIds: [kiOk],
+      demonstratedKnowledgeItems: [kiOk].map(knowledgeItemId => ({knowledgeItemId, matchedUtteranceSegment: "I have a booking"})),
       corrections: [],
     });
     const missingRes = parseAndValidateConversationEvaluation(
@@ -183,7 +188,7 @@ describe('conversation.schema', () => {
           evidenceZh: '寄放行李时词不达意。',
         },
       ],
-      demonstratedKnowledgeItemIds: [kiOk, kiErr, kiFake, kiOk],
+      demonstratedKnowledgeItems: [kiOk, kiErr, kiFake, kiOk].map(knowledgeItemId => ({knowledgeItemId, matchedUtteranceSegment: "I have a booking"})),
       corrections: [
         {
           category: 'word_choice',
