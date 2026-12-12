@@ -6,6 +6,7 @@ class ReviewPromptCard extends StatelessWidget {
   const ReviewPromptCard({
     super.key,
     required this.prompt,
+    required this.isDrill,
     required this.speakingKey,
     required this.revealPartnerLine,
     required this.onSpeakPartnerLine,
@@ -13,6 +14,7 @@ class ReviewPromptCard extends StatelessWidget {
   });
 
   final ReviewPromptData prompt;
+  final bool isDrill;
   final String? speakingKey;
   final bool revealPartnerLine;
   final VoidCallback onSpeakPartnerLine;
@@ -23,36 +25,38 @@ class ReviewPromptCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: BoxDecoration(
-            color: AppColors.brandAccentSoft,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFCFFAFE)),
-          ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.verified_user_outlined,
-                size: 16,
-                color: AppColors.brandAccent,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '当前状态：${masteryStateLabel(prompt.masteryState)}。尽量无提示作答以升级至独立掌握或长期巩固。',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.brandAccent,
-                    height: 1.35,
+        if (!isDrill) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: AppColors.brandAccentSoft,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFCFFAFE)),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.verified_user_outlined,
+                  size: 16,
+                  color: AppColors.brandAccent,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '当前状态：${masteryStateLabel(prompt.masteryState)}。尽量无提示作答以升级至独立掌握或长期巩固。',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.brandAccent,
+                      height: 1.35,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 14),
+          const SizedBox(height: 14),
+        ],
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(

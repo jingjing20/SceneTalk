@@ -93,7 +93,7 @@ class _KnowledgeDetailScreenState extends ConsumerState<KnowledgeDetailScreen> {
   Future<void> _startSingleReview(String knowledgeItemId) async {
     await _stopSpeaking();
     if (!mounted) return;
-    await context.push('/review?itemId=$knowledgeItemId');
+    await context.push('/review?itemId=$knowledgeItemId&mode=drill');
     if (!mounted) return;
     ref.invalidate(reviewSummaryProvider);
     await _loadDetail();
@@ -129,7 +129,7 @@ class _KnowledgeDetailScreenState extends ConsumerState<KnowledgeDetailScreen> {
                     size: 19,
                   ),
                   label: Text(
-                    detail.isListeningIntent ? '立即听力复验' : '立即语音复验',
+                    detail.isListeningIntent ? '强化练习（听力）' : '强化练习（语音）',
                   ),
                 ),
               ),
@@ -220,7 +220,7 @@ class _KnowledgeDetailScreenState extends ConsumerState<KnowledgeDetailScreen> {
               child: Padding(
                 padding: EdgeInsets.all(16),
                 child: Text(
-                  '暂无主动练习、陪练或复习作答证据。点击下方「立即语音复验」即可开始首次验证。',
+                  '暂无主动练习、陪练或复习作答证据。可从下方开始强化练习。',
                   style: TextStyle(
                     fontSize: 13,
                     color: AppColors.inkSecondary,
@@ -823,7 +823,7 @@ class _EvidenceTimelineCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
-                    '${evidenceSourceLabel(evidence.sourceType)} · ${assistanceLevelLabel(evidence.assistanceLevel)}',
+                    '${evidence.sourceLabel} · ${assistanceLevelLabel(evidence.assistanceLevel)}',
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -841,6 +841,16 @@ class _EvidenceTimelineCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (evidence.verificationLabel != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                evidence.verificationLabel!,
+                style: const TextStyle(
+                  color: AppColors.inkSecondary,
+                  fontSize: 12,
+                ),
+              ),
+            ],
             if (evidence.userAnswer.isNotEmpty) ...[
               const SizedBox(height: 9),
               Text(

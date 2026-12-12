@@ -227,7 +227,27 @@ class KnowledgeSourceData {
 }
 
 class KnowledgeEvidenceData {
+  final String? reviewMode;
+  final String? targetVerificationStatus;
+
+  String get sourceLabel => sourceType != 'review'
+      ? evidenceSourceLabel(sourceType)
+      : switch (reviewMode) {
+          'blind' => '盲测复习',
+          'drill' => '强化练习',
+          _ => '旧版复验',
+        };
+
+  String? get verificationLabel => switch (targetVerificationStatus) {
+    'verified' => '已核实目标表达',
+    'synonym_pass' => '同义表达达意，目标表达待验证',
+    'verification_failed' => '已达意，目标表达未能核实',
+    _ => null,
+  };
+
   const KnowledgeEvidenceData({
+    this.reviewMode,
+    this.targetVerificationStatus,
     required this.evidenceId,
     required this.sourceType,
     required this.assistanceLevel,
@@ -251,6 +271,8 @@ class KnowledgeEvidenceData {
 
   factory KnowledgeEvidenceData.fromJson(Map<String, dynamic> json) {
     return KnowledgeEvidenceData(
+      reviewMode: json['reviewMode']?.toString(),
+      targetVerificationStatus: json['targetVerificationStatus']?.toString(),
       evidenceId: json['evidenceId']?.toString() ?? '',
       sourceType: json['sourceType']?.toString() ?? 'review',
       assistanceLevel: json['assistanceLevel']?.toString() ?? 'none',

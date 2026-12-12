@@ -317,7 +317,7 @@ class _KnowledgeHubScreenState extends ConsumerState<KnowledgeHubScreen>
   Future<void> _openSingleReview(String knowledgeItemId) async {
     await _stopSpeaking();
     if (!mounted) return;
-    await context.push('/review?itemId=$knowledgeItemId');
+    await context.push('/review?itemId=$knowledgeItemId&mode=drill');
     if (!mounted) return;
     ref.invalidate(reviewSummaryProvider);
     await Future.wait([
@@ -1321,7 +1321,7 @@ class _KnowledgeErrorCard extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    child: const Text('立即复验'),
+                    child: const Text('强化练习（语音）'),
                   ),
                 ],
               ),

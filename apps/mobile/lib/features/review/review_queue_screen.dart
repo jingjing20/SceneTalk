@@ -60,7 +60,10 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
   bool _showReference = false;
   bool _revealPartnerLine = false;
   String? _selectedListeningOptionId;
-  bool _listeningUsedAssistance = false;
+  bool _followUpDrill = false;
+  // A direct item link may have already shown the answer, even on older links.
+  bool get _isDrill => _isSingleItemLaunch || _followUpDrill;
+  String get _reviewMode => _isDrill ? 'drill' : 'blind';
   bool _listeningShowTranscript = false;
   String? _speakingKey;
   SpeechSpeed _speechSpeed = SpeechSpeed.normal;
@@ -164,15 +167,15 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
     setState(() {
       _resetVoiceInputState();
       _loadingPrompt = true;
+      _followUpDrill = false;
       _currentPrompt = null;
       _currentResult = null;
       _practiceError = null;
-      _assistanceLevel = 'none';
+      _assistanceLevel = _isDrill ? 'hint' : 'none';
       _showHint = false;
       _showReference = false;
       _revealPartnerLine = false;
       _selectedListeningOptionId = null;
-      _listeningUsedAssistance = false;
       _listeningShowTranscript = false;
       _speakingKey = null;
       _answerController.clear();
@@ -331,7 +334,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
     final transcript = _pendingTranscript?.trim() ?? '';
     await _submitReviewAnswer(
       answer: transcript,
-      idempotencyKey: _pendingAttemptIdempotencyKey ?? _uuid.v4(),
+      idempotencyKey: _pendingAttemptIdempotencyKey ??= _uuid.v4(),
     );
   }
 
@@ -369,6 +372,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
             partnerLineEn: prompt.partnerLineEn,
             referenceAnswerEn: prompt.referenceAnswerEn,
             userAnswer: answer,
+            reviewMode: _reviewMode,
             assistanceLevel: _assistanceLevel,
             idempotencyKey: idempotencyKey,
           );
@@ -415,7 +419,8 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
             knowledgeItemId: prompt.knowledgeItemId,
             variantId: variantId,
             selectedOptionId: optionId,
-            usedAssistance: _listeningUsedAssistance,
+            reviewMode: _reviewMode,
+            assistanceLevel: _assistanceLevel,
             idempotencyKey: idempotencyKey,
           );
       if (!mounted) return;
@@ -436,10 +441,11 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
 
   void _retryCurrentItem() {
     setState(() {
+      _followUpDrill = true;
       _resetVoiceInputState();
       _currentResult = null;
       _practiceError = null;
-      _assistanceLevel = 'none';
+      if (_assistanceLevel == 'none') _assistanceLevel = 'hint';
       _showHint = false;
       _showReference = false;
       _answerController.clear();
@@ -543,11 +549,11 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
             : null,
         title: Text(
           _inPracticeMode
-              ? _isSingleItemLaunch
-                  ? (_currentPrompt?.isListeningComprehension == true
-                      ? '单条听力复验'
-                      : '单条表达语音复验')
-                  : '变化语境复验 (${_sessionIndex + 1}/${_sessionItemIds.length})'
+              ? _isDrill
+                    ? (_currentPrompt?.isListeningComprehension == true
+                          ? '强化练习（听力）'
+                          : '强化练习（语音）')
+                    : '变化语境复验 (${_sessionIndex + 1}/${_sessionItemIds.length})'
               : '今日复习与掌握度',
         ),
         actions: [
@@ -844,15 +850,29 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
     final prompt = _currentPrompt!;
     final result = _currentResult;
 
+    final drillNotice = Card(
+      color: AppColors.brandPrimarySoft,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Text(
+          [
+            if (prompt.expression.isNotEmpty) '强化练习 · ${prompt.expression}',
+            '本次练习不计入今日盲测，不会降低已有掌握度或取消到期任务。刚练过的内容需要间隔后再盲测才能晋升。',
+          ].join('\n'),
+          style: const TextStyle(color: AppColors.inkPrimary, height: 1.5),
+        ),
+      ),
+    );
     if (prompt.isListeningComprehension) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
+          if (_isDrill) drillNotice,
           ReviewListeningPanel(
             prompt: prompt,
             result: result,
             selectedOptionId: _selectedListeningOptionId,
-            usedAssistance: _listeningUsedAssistance,
+            usedAssistance: _assistanceLevel != 'none',
             showTranscript: _listeningShowTranscript,
             submitting: _submitting,
             errorMessage: _practiceError,
@@ -871,8 +891,8 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
               }
             },
             onPlaySlow: () {
-              if (!_listeningUsedAssistance) {
-                setState(() => _listeningUsedAssistance = true);
+              if (_assistanceLevel == 'none') {
+                setState(() => _assistanceLevel = 'hint');
               }
               if (prompt.variantText != null) {
                 unawaited(
@@ -887,7 +907,7 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
             onRevealTranscript: () {
               setState(() {
                 _listeningShowTranscript = true;
-                _listeningUsedAssistance = true;
+                _assistanceLevel = 'full_reference';
               });
             },
             onSelectOption: (optionId) {
@@ -912,7 +932,9 @@ class _ReviewQueueScreenState extends ConsumerState<ReviewQueueScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [
+        if (_isDrill) drillNotice,
         ReviewPromptCard(
+          isDrill: _isDrill,
           prompt: prompt,
           speakingKey: _speakingKey,
           revealPartnerLine: _revealPartnerLine,
