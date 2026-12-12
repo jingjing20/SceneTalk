@@ -7,7 +7,7 @@
 ## 当前状态
 
 - 顶层设计与开发规范：已建立（文档演变由 Git 管理，不另设文档版本号）。
-- 当前版本进度：**V0.1（最小学习闭环，Pre-I0、I0–I5）已完成并验收**；服务端已通过 Docker Compose + Nginx 部署至自用云服务器，iOS 端已完成真机部署并进入个人真实使用与反馈阶段。详见 [产品迭代路线](docs/product/roadmap.md)。
+- 当前版本进度：**V0.1–V0.3（Pre-I0、I0–I10）已完成并验收，当前进入 V0.4（证据驱动的个性化教学）阶段**；服务端已通过 Docker Compose + Nginx 部署至自用云服务器，iOS 端已完成真机部署并持续个人真实使用与迭代。详见 [产品迭代路线](docs/product/roadmap.md)。
 - 工程底座：`pnpm` Workspace、`apps/server`（NestJS + Prisma + PostgreSQL + BullMQ/Redis）与 `apps/mobile`（Flutter + Riverpod + GoRouter + Dio）。
 
 ## 项目入口
@@ -36,6 +36,8 @@ pnpm db:generate
 pnpm db:migrate
 pnpm db:seed
 ```
+
+已有数据升级到 [I11](docs/modules/review/features/evidence-and-mastery-calibration.md) 时先备份数据库并应用迁移。核对目标环境的 `DATABASE_URL` 后运行 `pnpm --filter @scenetalk/server mastery:recompute --dry-run` 只读预览。旧版复验无法证明未提前看到答案，部分掌握状态可能回退。核对预览及备份后，由维护者在暂停作答时手动运行 `pnpm --filter @scenetalk/server mastery:recompute`。部署不会自动运行全量重算。在已构建的容器中，可从 `apps/server` 运行 `node dist/modules/review/recompute.js --dry-run` 预览。
 
 ### 3. 启动与离线质量检查
 

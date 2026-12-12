@@ -74,7 +74,7 @@ slice: I4
   - `session.highestAssistanceLevel` 按 `none < hint < full_reference` 单调递增，每次有效用户轮次提交时更新为 `max(session.highestAssistanceLevel, turn.assistanceLevel)`；
   - 结束会话时必须追加写入 1 条会话级不可变 `evidence_records`（`source_type = 'conversation'`，`lesson_id`，`communication_task_id`，`conversation_session_id`，`knowledge_item_id = null`，`assistance_level = session.highestAssistanceLevel`，`outcome`，`feedback_json`），并将有效纠错逐条写入 `error_records`；
   - **资产类型隔离（I9）**：陪练目标表达列表与评测中的 `demonstratedKnowledgeItemIds` 严格限定为 `kind = expression`，绝不为 `kind = listening_intent` 写入陪练证据或纠错；同时将本课对方意图变体注入开场与回复上下文（场景大考汇总全部活跃小节且单意图截断至 2 条变体），约束 AI 伙伴不得照搬教材示范对话或变体原句，并在每场对话中至少提出一次场景内合理但教材未覆盖的提问或情况（`practice` 模式从用户第 2 轮起，考试模式不限，详见 [听懂对方](../../learning/features/listening-comprehension.md)）。
-  - 同时，对于模型识别出用户准确主动使用的有效知识点（仅限 `kind = expression` 的 `demonstratedKnowledgeItemIds`，剔除同时出现在 `corrections` 中的 ID），逐条追加写入知识点级 `evidence_records`（`source_type = 'conversation'`，`knowledge_item_id = id`，`communication_task_id = null`，`assistance_level = session.highestAssistanceLevel`，`outcome = 'pass'`）并触发 `MasteryDerivationService` 重算；遵循铁律：若本次使用了 `hint` 或 `full_reference`，知识点最高仅升至 `assisted`，绝不误判为 `independent`；
+  - 同时，对于通过 [I11 原话与结构核验](../../review/features/evidence-and-mastery-calibration.md) 的有效知识点（仅限 `kind = expression` 的 `demonstratedKnowledgeItemIds`，剔除同时出现在 `corrections` 中的 ID），逐条追加写入知识点级 `evidence_records`（`source_type = 'conversation'`，`knowledge_item_id = id`，`target_demonstrated = true`，`communication_task_id = null`，`assistance_level = session.highestAssistanceLevel`，`outcome = 'pass'`）并触发 `MasteryDerivationService` 重算；遵循铁律：若本次使用了 `hint` 或 `full_reference`，知识点最高仅升至 `assisted`，绝不误判为 `independent`；
   - 删除/放弃会话不得删除历史 `evidence_records`（外键 `onDelete: SetNull`）。
 
 ## 4. 状态流转与异常处理
@@ -119,7 +119,7 @@ stateDiagram-v2
 | `POST /api/v1/scenarios/:scenarioId/exam` | 开始或恢复场景综合大考（全部小节未通关时返回 `409 SCENARIO_EXAM_LOCKED`） | 请求：`{ idempotencyKey, forceNew? }`；返回 `200/201` `ConversationSessionDto` |
 | `POST /api/v1/conversations/:sessionId/transcribe` | 临时转写用户语音（不落盘、不改会话状态，三模式共用） | 请求：`multipart/form-data`（字段 `audio`）；响应 `200`：`{ transcript, durationMs, model }`，供应商未返回时长时 `durationMs` 为 `null` |
 | `POST /api/v1/conversations/:sessionId/turns` | 提交单轮发言并获取 AI 角色回复与下一轮辅助包（三模式共用；考试模式强制校验提示上限与禁用参考答案） | 请求：`{ textEn, inputMode: "voice" \| "text", assistanceLevel: "none" \| "hint" \| "full_reference", sttDurationMs?, idempotencyKey }`；响应 `201`：`{ session: { id, mode, status, turnCount, maxTurns, hintCount, maxHints, highestAssistanceLevel }, userTurn, assistantTurn, shouldWrapUp }` |
-| `POST /api/v1/conversations/:sessionId/finish` | 结束当前会话并生成评估/成绩单，写入 `Evidence` 与 `ErrorRecord`，考试通过同步课程/场景通关态 | 请求：`{ idempotencyKey }`；响应 `200`：`{ sessionId, mode, status: "completed", evidenceId, highestAssistanceLevel, hintCount, maxHints, passed, outcome, overallFeedback, strengths, checklist, corrections, demonstratedKnowledgeItemIds, completedAt }` |
+| `POST /api/v1/conversations/:sessionId/finish` | 结束当前会话并生成评估/成绩单，写入 `Evidence` 与 `ErrorRecord`，考试通过同步课程/场景通关态 | 请求：`{ idempotencyKey }`；响应 `200`：`{ sessionId, mode, status: "completed", evidenceId, highestAssistanceLevel, hintCount, maxHints, passed, outcome, overallFeedback, strengths, checklist, corrections, demonstratedKnowledgeItemIds, demonstratedItems, completedAt }` |
 
 ### 配置变更（`.env.example`）
 
@@ -205,7 +205,7 @@ stateDiagram-v2
       "evidenceZh": "string (6-180 chars, 结合用户实际发言的简明中文依据)"
     }
   ],
-  "demonstratedKnowledgeItemIds": ["uuid (用户在发言中准确主动使用的本课/本场景知识点 ID 列表，可为空数组)"],
+  "demonstratedKnowledgeItems": [{"knowledgeItemId": "uuid", "matchedUtteranceSegment": "用户单轮连续原话"}],
   "corrections": [
     {
       "category": "grammar | word_choice | chinglish | missing_info | tone",
@@ -222,7 +222,7 @@ stateDiagram-v2
   - 考试模式（`lesson_exam` / `scenario_exam`）必须返回非空 `checklist`（场景大考须覆盖全部活跃小节目标）；且若 `outcome === 'pass'`，所有 `checklist` 条目必须均为 `passed = true`；
   - 当 `outcome` 为 `partial` 或 `fail` 时，`corrections` 长度必须 `>= 1`；
   - 严禁在 `overallFeedback`、`checklist` 或 `corrections` 中编造发音打分或音标评价；
-  - `knowledgeItemId` 与 `demonstratedKnowledgeItemIds` 若非空必须命中有效知识点 ID（否则服务端过滤），且同时出现在 `corrections` 中的知识点自动从 `demonstratedKnowledgeItemIds` 剔除；
+  - 服务端过滤无效 ID、纠错冲突、伙伴台词、缺乏原话及结构依据的项。仅保留可靠命中并去重，返回 `demonstratedItems` 与兼容的 `demonstratedKnowledgeItemIds`。同义达意可通过任务，不证明使用了目标表达。
   - 校验失败内部自动纠错重试最多 1 次，仍失败抛出 `AI_INVALID_OUTPUT`。
 
 ### Eval 样例规划

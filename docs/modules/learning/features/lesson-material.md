@@ -184,10 +184,10 @@ stateDiagram-v2
 
 ## 7. 验收标准
 
-- `[auto]` Given 已认证用户拥有课程 L，When 调用 `POST /api/v1/lessons/:id/material/generate`，Then 返回 `202` 且落库 `pending` 教材；替身模型执行完成后，`GET /api/v1/lessons/:id/material` 返回 `status = succeeded`、10–14 条分角色核心表达、10–14 轮对话，且对应表达写入 `knowledge_items` 与 `lesson_knowledge_items`。
+- `[auto]` Given 已认证用户拥有课程 L，When 调用 `POST /api/v1/lessons/:id/material/generate`，Then 返回 `202` 且落库 `pending` 教材；替身模型执行完成后，`GET /api/v1/lessons/:id/material` 返回 `status = succeeded`、7–10 条主动表达、3–5 个对方意图与 10–14 轮对话，且对应主动表达与对方意图分别以 `kind = expression` 和 `kind = listening_intent` 写入 `knowledge_items` 与 `lesson_knowledge_items`。
 - `[auto]` Given 同一用户的两节不同课程生成了规范化文本与 `usageSlot` 相同的核心表达，When 两节课教材均完成落库，Then `knowledge_items` 仅保留 1 条记录，`lesson_knowledge_items` 分别关联两节课程。
 - `[auto]` Given 同一课程已存在 `pending` 教材任务，When 携带新 `idempotencyKey` 并发发起生成，Then 返回 `409 GENERATION_IN_PROGRESS`；当课程已有 `succeeded` 教材且 `forceRegenerate` 未开启时再次请求生成，Then 直接返回既有教材且模型调用计数不增加。
-- `[auto]` Given 替身模型连续两次输出不满足红线（如表达少于 10 条或缺少 `listening` 角色），When 任务结束，Then 教材置为 `failed (AI_INVALID_OUTPUT)`、不写入任何脏 `knowledge_items`，随后携新 `idempotencyKey` 重试可成功恢复。
+- `[auto]` Given 替身模型连续两次输出不满足红线（如主动表达数量不在 7–10 条、缺少 `listeningIntents` 或 `paraphrase` 变体实词重合率不低于 50%），When 任务结束，Then 教材置为 `failed (AI_INVALID_OUTPUT)`、不写入任何脏 `knowledge_items`，随后携新 `idempotencyKey` 重试可成功恢复。
 - `[auto]` Given 用户 A 拥有课程 L，When 用户 B 调用 `GET material / POST generate / PATCH progress`，Then 全部返回 `404`。
 - `[auto]` Given 用户更新课程阅读进度为 `in_progress` 并勾选 4 条表达，When 重新查询课程教材与场景详情，Then 勾选列表完整保留且关联 `knowledge_items.mastery_state` 推进至 `exposed`（绝不为 `independent`）；若客户端尝试手动传 `status = completed` 则返回 `400 VALIDATION_ERROR`，课程仅在通过小节通关考后返回 `completed`。
 - `[eval]` Given 运行 `pnpm eval:lesson-material` 执行 `evals/lesson-material/cases.yaml` 全部 4 个样例，When 真实模型完成生成，Then 100% 满足 Zod Schema 与确定性红线断言，且经维护者审阅确认表达实用性、口语自然度与微场景对话连贯性达标。

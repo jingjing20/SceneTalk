@@ -44,7 +44,7 @@ slice: I9
 
 1. 课程页在"核心表达"与"示范对话"之间新增"听懂对方"区块，与新教材及 3 个预构建场景内容包统一使用新版 `listeningIntents` 结构；
 2. **盲听作答态**：逐个意图出题。客户端随机选取一个变体，以**常速**自动播放，界面不显示英文；可无限次常速重播；底部为 4 个中文意图选项；
-3. **辅助**：提供"慢速播放"与"显示原文"两个按钮。任一被使用后，本题记为借助提示作答（`hint`）；
+3. **辅助**：提供"慢速播放"与"显示原文"两个按钮。慢速记为 `hint`，显示原文记为 `full_reference`，采用本题用过的最高辅助等级；
 4. **揭示态**：提交选项后显示对错、正确意图、刚才播放的原文，以及该意图的**全部变体**（每条可单独朗读，可切换常速或慢速）与 1–2 条应对建议；
 5. **失败与恢复**：提交失败时保留当前选择，复用同一 `idempotencyKey` 重试，不重复写入证据；离开课程再回来，练习区从第一个意图重新开始（练习本身不需要断点续练，掌握状态已落库）；
 6. 课程阅读进度的 `lastSection` 新增 `listening`，重启后可回到该区块。
@@ -60,7 +60,7 @@ slice: I9
 
 1. 表达库新增类型筛选："全部 / 我要说的 / 听懂对方"；
 2. 对方意图详情页展示中文含义、全部变体（可朗读）、应对建议、出处课程与证据时间线；不展示选项；
-3. 详情页的"单条复验"直达入口对对方意图同样可用，进入 2.2 的出题流程。
+3. 详情页的强化练习直达入口对对方意图同样可用，进入 2.2 的出题流程。
 
 ### 2.4 陪练
 
@@ -96,17 +96,14 @@ slice: I9
 ### 3.3 作答判定与辅助等级
 
 - 听力作答由服务端确定性判定：`selectedOptionId === correctOptionId` 为 `pass`，否则为 `fail`；不产生 `partial`；
-- 客户端如实上报是否使用过"慢速播放"或"显示原文"，服务端据此记录 `assistanceLevel`：未使用记为 `none`，使用过记为 `hint`；听力作答不存在 `full_reference`；
+- 客户端上报最高 `assistanceLevel`。常速为 `none`，慢速为 `hint`，查看原文为 `full_reference`。缺省时兼容旧字段 `usedAssistance`（true 对应 hint，false 对应 none），两者均缺失返回 400。
 - 常速重播不计入辅助（真实对话中可以请对方再说一遍）；
 - 客户端提交的 `variantId` 必须存在于该意图的变体列表中，否则返回 `400`。
 
 ### 3.4 证据与掌握派生
 
 - 课程内听力作答写入 `EvidenceRecord`，`source_type = practice`；每日复习中的听力作答为 `source_type = review`；`feedback_json` 记录本次 `variantId`、变体原文与所选选项，变体后续被覆盖也不影响历史证据；
-- 掌握状态沿用既有确定性派生函数，不为对方意图增加特殊分支：
-  - `none` 且 `pass` 直接推进到 `independent`（接受四选一单次 25% 盲猜概率，由后续间隔复习与 `fail` 回退机制兜底）；复习中再次 `none` 且 `pass` 推进到 `retained`；
-  - `hint` 且 `pass` 最高只能到 `assisted`；
-  - `fail` 按既有规则回退；
+- 听力与表达共用 [I11](../../review/features/evidence-and-mastery-calibration.md) 的掌握度规则。课内无提示答对可独立掌握，晋升长期巩固须间隔后通过正式盲测。查看原文答对时课内与盲测均回退至辅助态，强化练习不惩罚已有状态。
 - 写证据与重算掌握状态在同一短事务内完成；幂等沿用唯一约束 `(user_id, knowledge_item_id, source_type, idempotency_key)`，重复提交返回首次结果。
 
 ### 3.5 类型隔离
@@ -144,9 +141,9 @@ slice: I9
 | --- | --- | --- |
 | `GET /lessons/:lessonId/material` | 字段扩展 | `content` 包含 `listeningIntents[]`：`{ knowledgeItemId, meaningZh, usageNote, variants: [{ id, text, style }], options: [{ id, textZh }], suggestedResponses: [{ en, zh }] }`；**不返回 `correctOptionId`** |
 | `PATCH /lessons/:lessonId/progress` | 枚举扩展 | `lastSection` 新增 `listening` |
-| `POST /lessons/:lessonId/listening-checks` | 新增 | 请求：`{ knowledgeItemId, variantId, selectedOptionId, usedAssistance: boolean, idempotencyKey }`；响应 `201`：`{ evidenceId, outcome, correctOptionId, assistanceLevel, previousMasteryState, newMasteryState, nextReviewAt }`；重复提交返回 `200` 与首次结果 |
+| `POST /lessons/:lessonId/listening-checks` | 新增 | 请求：`{ knowledgeItemId, variantId, selectedOptionId, assistanceLevel?, usedAssistance?: boolean, idempotencyKey }`；响应 `201`：`{ evidenceId, outcome, correctOptionId, assistanceLevel, previousMasteryState, newMasteryState, nextReviewAt }`；重复提交返回 `200` 与首次结果 |
 | `POST /review/items/:knowledgeItemId/prompt` | 按类型分支 | 对方意图返回 `{ itemType: "listening_comprehension", knowledgeItemId, variantId, variantText, options: [{ id, textZh }] }`；不调用模型、不扣配额；表达类型的行为与响应不变 |
-| `POST /review/items/:knowledgeItemId/attempts` | 按类型分支 | 对方意图请求体：`{ answerType: "listening_choice", variantId, selectedOptionId, usedAssistance, idempotencyKey }`；响应沿用既有结构，另加 `correctOptionId`；表达类型的请求体与行为不变 |
+| `POST /review/items/:knowledgeItemId/attempts` | 按类型分支 | 对方意图请求体：`{ answerType: "listening_choice", variantId, selectedOptionId, reviewMode?, assistanceLevel?, usedAssistance?, idempotencyKey }`；响应沿用既有结构，另加 `correctOptionId`；模式与响应扩展见 [I11](../../review/features/evidence-and-mastery-calibration.md) |
 | `GET /knowledge/items` | 筛选扩展 | 新增可选查询参数 `kind=expression\|listening_intent`；列表项新增 `kind` 字段 |
 | `GET /knowledge/items/:knowledgeItemId` | 向后兼容扩展 | 对方意图额外返回 `variants` 与 `suggestedResponses`，不返回选项与答案 |
 
