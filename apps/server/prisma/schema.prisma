@@ -62,6 +62,11 @@ enum EvidenceSourceType {
   review
 }
 
+enum ReviewMode {
+  blind
+  drill
+}
+
 enum AssistanceLevel {
   none
   hint
@@ -318,6 +323,8 @@ model EvidenceRecord {
   knowledgeItemId       String?              @map("knowledge_item_id") @db.Uuid
   conversationSessionId String?              @map("conversation_session_id") @db.Uuid
   idempotencyKey        String               @map("idempotency_key")
+  reviewMode            ReviewMode?          @map("review_mode")
+  targetDemonstrated    Boolean?             @map("target_demonstrated")
   sourceType            EvidenceSourceType   @map("source_type")
   assistanceLevel       AssistanceLevel      @map("assistance_level")
   userAnswer            String               @map("user_answer")
