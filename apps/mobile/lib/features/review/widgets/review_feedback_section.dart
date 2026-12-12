@@ -24,10 +24,13 @@ class ReviewFeedbackSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final upgraded = result.newMasteryState != result.previousMasteryState &&
-        (result.newMasteryState == 'independent' ||
-            result.newMasteryState == 'retained');
-    final demoted = result.newMasteryState != result.previousMasteryState &&
+    final upgraded =
+        result.newMasteryState != result.previousMasteryState &&
+        (result.newMasteryState == 'retained' ||
+            (result.newMasteryState == 'independent' &&
+                result.previousMasteryState != 'retained'));
+    final demoted =
+        result.newMasteryState != result.previousMasteryState &&
         !upgraded &&
         (result.previousMasteryState == 'independent' ||
             result.previousMasteryState == 'retained');
@@ -39,21 +42,31 @@ class ReviewFeedbackSection extends StatelessWidget {
             '掌握度跃迁：${masteryStateLabel(result.previousMasteryState)} -> ${masteryStateLabel(result.newMasteryState)}',
           )
         : demoted
-            ? (
-                AppColors.dangerBg,
-                AppColors.dangerInk,
-                '掌握度回退：${masteryStateLabel(result.previousMasteryState)} -> ${masteryStateLabel(result.newMasteryState)}（已重新加入待复习）',
-              )
-            : (
-                AppColors.warningBg,
-                AppColors.warningInk,
-                result.assistanceLevel == 'full_reference'
-                    ? '当前状态：${masteryStateLabel(result.newMasteryState)}（查看了参考表达，绝不误判为独立掌握）'
-                    : '当前状态保持：${masteryStateLabel(result.newMasteryState)}',
-              );
+        ? (
+            AppColors.dangerBg,
+            AppColors.dangerInk,
+            '掌握度回退：${masteryStateLabel(result.previousMasteryState)} -> ${masteryStateLabel(result.newMasteryState)}（已重新加入待复习）',
+          )
+        : (
+            AppColors.warningBg,
+            AppColors.warningInk,
+            result.assistanceLevel == 'full_reference'
+                ? '当前状态：${masteryStateLabel(result.newMasteryState)}（查看了参考表达，绝不误判为独立掌握）'
+                : '当前状态：${masteryStateLabel(result.newMasteryState)}',
+          );
 
-    final intervalLabel =
-        formatScheduledIntervalLabel(result.scheduledIntervalHours);
+    final intervalLabel = result.intervalLabel;
+    final target = result.targetExpression;
+    final offerRetryWithTarget = target.isNotEmpty &&
+        result.outcome == 'pass' &&
+        (result.targetVerificationStatus == 'synonym_pass' ||
+            result.targetVerificationStatus == 'verification_failed');
+    final targetNote = switch (result.targetVerificationStatus) {
+      'synonym_pass' => '你用了同义表达，意思已经传达清楚。目标表达「$target」还需要单独验证。',
+      'verification_failed' => '表达已达意，这次未能可靠核实「$target」的使用。',
+      'verified' => '已核实目标表达「$target」',
+      _ => null,
+    };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -75,6 +88,13 @@ class ReviewFeedbackSection extends StatelessWidget {
                   color: transitionInk,
                 ),
               ),
+              if (targetNote != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  targetNote,
+                  style: TextStyle(color: transitionInk, height: 1.4),
+                ),
+              ],
               if (intervalLabel != null) ...[
                 const SizedBox(height: 4),
                 Text(
@@ -200,7 +220,10 @@ class ReviewFeedbackSection extends StatelessWidget {
             Expanded(
               child: OutlinedButton(
                 onPressed: onRetry,
-                child: const Text('再练一次'),
+                child: Text(
+                  offerRetryWithTarget ? '用「$target」补说' : '再练一遍',
+                  textAlign: TextAlign.center,
+                ),
               ),
             ),
             const SizedBox(width: 12),

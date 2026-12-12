@@ -86,6 +86,7 @@ class ReviewRepository {
     String? partnerLineEn,
     required String referenceAnswerEn,
     required String userAnswer,
+    required String reviewMode,
     required String assistanceLevel,
     required String idempotencyKey,
   }) async {
@@ -98,6 +99,7 @@ class ReviewRepository {
           'partnerLineEn': partnerLineEn,
           'referenceAnswerEn': referenceAnswerEn,
           'userAnswer': userAnswer.trim(),
+          'reviewMode': reviewMode,
           'assistanceLevel': assistanceLevel,
           'idempotencyKey': idempotencyKey,
         },
@@ -115,7 +117,8 @@ class ReviewRepository {
     required String knowledgeItemId,
     required String variantId,
     required String selectedOptionId,
-    required bool usedAssistance,
+    required String reviewMode,
+    required String assistanceLevel,
     required String idempotencyKey,
   }) async {
     try {
@@ -125,7 +128,8 @@ class ReviewRepository {
           'answerType': 'listening_choice',
           'variantId': variantId,
           'selectedOptionId': selectedOptionId,
-          'usedAssistance': usedAssistance,
+          'reviewMode': reviewMode,
+          'assistanceLevel': assistanceLevel,
           'idempotencyKey': idempotencyKey,
         },
         options: Options(receiveTimeout: const Duration(seconds: 25)),

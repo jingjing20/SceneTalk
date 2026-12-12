@@ -39,7 +39,7 @@ class _ListeningComprehensionSectionState
   late ListeningVariantItem _activeVariant;
   String? _selectedOptionId;
   String? _pendingIdempotencyKey;
-  bool _usedAssistance = false;
+  String _assistanceLevel = 'none';
   bool _showTranscript = false;
   bool _submitting = false;
   String? _submitError;
@@ -73,7 +73,7 @@ class _ListeningComprehensionSectionState
     _activeVariant = variants[_random.nextInt(variants.length)];
     _selectedOptionId = null;
     _pendingIdempotencyKey = null;
-    _usedAssistance = false;
+    _assistanceLevel = 'none';
     _showTranscript = false;
     _submitting = false;
     _submitError = null;
@@ -108,8 +108,10 @@ class _ListeningComprehensionSectionState
   }
 
   Future<void> _playActiveVariant({required SpeechSpeed speed}) async {
-    if (speed == SpeechSpeed.slow && _result == null && !_usedAssistance) {
-      setState(() => _usedAssistance = true);
+    if (speed == SpeechSpeed.slow &&
+        _result == null &&
+        _assistanceLevel == 'none') {
+      setState(() => _assistanceLevel = 'hint');
     }
     await _speak(
       speed == SpeechSpeed.slow ? 'active_slow' : 'active_normal',
@@ -122,7 +124,7 @@ class _ListeningComprehensionSectionState
     if (_showTranscript) return;
     setState(() {
       _showTranscript = true;
-      _usedAssistance = true;
+      _assistanceLevel = 'full_reference';
     });
   }
 
@@ -159,7 +161,7 @@ class _ListeningComprehensionSectionState
             knowledgeItemId: _currentIntent.knowledgeItemId,
             variantId: _activeVariant.id,
             selectedOptionId: optionId,
-            usedAssistance: _usedAssistance,
+            assistanceLevel: _assistanceLevel,
             idempotencyKey: idempotencyKey,
           );
       if (!mounted) return;
@@ -221,16 +223,16 @@ class _ListeningComprehensionSectionState
               ),
             ),
             const Spacer(),
-            if (_usedAssistance && result == null)
+            if (_assistanceLevel != 'none' && result == null)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: AppColors.warningBg,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Text(
-                  '已使用辅助',
-                  style: TextStyle(
+                child: Text(
+                  _showTranscript ? '原文 · 完整参考' : '已使用提示',
+                  style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: AppColors.warningInk,
@@ -271,7 +273,7 @@ class _ListeningComprehensionSectionState
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  '常速重播不计辅助；点击“慢速播放”或“显示原文”将记为借助提示。',
+                  '常速重播不计辅助。慢速播放记为提示，显示英文原文记为完整参考。',
                   style: TextStyle(
                     fontSize: 12,
                     color: AppColors.inkMuted,
@@ -419,9 +421,9 @@ class _ListeningComprehensionSectionState
                   Expanded(
                     child: Text(
                       isPass
-                          ? (result.assistanceLevel == 'hint'
-                              ? '答对了（借助辅助）'
-                              : '听懂了！独立判断正确')
+                          ? (result.assistanceLevel != 'none'
+                                ? '答对了（借助辅助）'
+                                : '听懂了！独立判断正确')
                           : '这次没选对，再听听原句与常见说法',
                       style: TextStyle(
                         fontSize: 14.5,

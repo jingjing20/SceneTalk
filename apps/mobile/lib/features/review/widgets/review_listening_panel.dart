@@ -112,9 +112,9 @@ class _ReviewListeningPanelState extends State<ReviewListeningPanel> {
                           color: AppColors.warningBg,
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: const Text(
-                          '已使用辅助',
-                          style: TextStyle(
+                        child: Text(
+                          widget.showTranscript ? '原文 · 完整参考' : '已使用提示',
+                          style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: AppColors.warningInk,
@@ -134,7 +134,7 @@ class _ReviewListeningPanelState extends State<ReviewListeningPanel> {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  '常速重播不计辅助；点击“慢速播放”或“显示原文”将记为借助提示。',
+                  '常速重播不计辅助。慢速播放记为提示，显示英文原文记为完整参考。',
                   style: TextStyle(
                     fontSize: 12,
                     color: AppColors.inkMuted,
@@ -284,11 +284,12 @@ class _ReviewListeningPanelState extends State<ReviewListeningPanel> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      isPass
-                          ? (result.assistanceLevel == 'hint'
-                              ? '复验通过（借助辅助）'
-                              : '听懂了！独立复验通过')
-                          : '本次未答对，对照原文再熟悉一下',
+                      switch (result.outcome) {
+                        'pass' when result.reviewMode == 'drill' => '强化练习答对了',
+                        'pass' when result.assistanceLevel != 'none' => '复验通过（借助辅助）',
+                        'pass' => '听力作答正确',
+                        _ => '本次未答对',
+                      },
                       style: TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w700,
@@ -298,6 +299,13 @@ class _ReviewListeningPanelState extends State<ReviewListeningPanel> {
                   ),
                 ],
               ),
+              if (result.overallFeedback.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  result.overallFeedback,
+                  style: TextStyle(color: bannerInk, height: 1.4),
+                ),
+              ],
               if (correctText.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -312,7 +320,7 @@ class _ReviewListeningPanelState extends State<ReviewListeningPanel> {
               const SizedBox(height: 4),
               Text(
                 '掌握状态：${masteryStateLabel(result.previousMasteryState)} -> ${masteryStateLabel(result.newMasteryState)}'
-                '${formatScheduledIntervalLabel(result.scheduledIntervalHours) != null ? ' · ${formatScheduledIntervalLabel(result.scheduledIntervalHours)}' : ''}',
+                '${result.intervalLabel != null ? ' · ${result.intervalLabel}' : ''}',
                 style: const TextStyle(
                   fontSize: 12.5,
                   color: AppColors.inkSecondary,

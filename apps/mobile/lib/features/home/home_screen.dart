@@ -307,12 +307,12 @@ class _TodayReviewCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (summary.topDueItems.isNotEmpty) ...[
+              if (summary.dueLabels.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
-                  children: summary.topDueItems.take(2).map((item) {
+                  children: summary.dueLabels.map((label) {
                     return Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 9,
@@ -324,7 +324,7 @@ class _TodayReviewCard extends StatelessWidget {
                         border: Border.all(color: AppColors.border),
                       ),
                       child: Text(
-                        '${item.expression} · ${reviewPriorityLabel(item.priorityReason)}',
+                        label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

@@ -184,6 +184,7 @@ class ReviewSummaryData {
     required this.retainedCount,
     required this.totalKnowledgeCount,
     required this.topDueItems,
+    required this.dueLabels,
     required this.dailyProgress,
     this.continueLesson,
   });
@@ -195,6 +196,7 @@ class ReviewSummaryData {
   final int retainedCount;
   final int totalKnowledgeCount;
   final List<ReviewSummaryPreviewItem> topDueItems;
+  final List<String> dueLabels;
   final DailyProgressSummaryData dailyProgress;
   final ContinueLessonData? continueLesson;
 
@@ -204,7 +206,18 @@ class ReviewSummaryData {
     final rawTop = json['topDueItems'] as List<dynamic>? ?? const [];
     final rawProgress = json['dailyProgress'];
     final rawContinue = json['continueLesson'];
+    final counts = json['dueBreakdown'] as Map<String, dynamic>? ?? {};
+    const labels = {
+      'recentErrorCount': '近期出错',
+      'needsIndependentCount': '待独立验证',
+      'scheduledDueCount': '到期复验',
+    };
     return ReviewSummaryData(
+      dueLabels: [
+        for (final entry in labels.entries)
+          if ((counts[entry.key] as num? ?? 0) > 0)
+            '${entry.value} ${counts[entry.key]} 条',
+      ],
       dueCount: (json['dueCount'] as num?)?.toInt() ?? 0,
       recentErrorCount: (json['recentErrorCount'] as num?)?.toInt() ?? 0,
       assistedCount: (json['assistedCount'] as num?)?.toInt() ?? 0,
@@ -239,6 +252,7 @@ class ReviewLatestErrorData {
     required this.reasonZh,
   });
 
+  String get categoryLabel => _errorLabel(category);
   final String category;
   final String wrongText;
   final String correctedText;
@@ -443,14 +457,7 @@ class ReviewCorrectionData {
   final String suggestedSegment;
   final String reasonZh;
 
-  String get categoryLabel => switch (category) {
-    'grammar' => '语法',
-    'word_choice' => '用词',
-    'chinglish' => '中式表达',
-    'missing_info' => '遗漏信息',
-    'tone' => '语气自然度',
-    _ => '改进点',
-  };
+  String get categoryLabel => _errorLabel(category);
 
   factory ReviewCorrectionData.fromJson(Map<String, dynamic> json) {
     return ReviewCorrectionData(
@@ -464,6 +471,9 @@ class ReviewCorrectionData {
 
 class ReviewAttemptData {
   const ReviewAttemptData({
+    required this.reviewMode,
+    required this.targetVerificationStatus,
+    required this.targetExpression,
     required this.evidenceId,
     required this.outcome,
     required this.assistanceLevel,
@@ -493,7 +503,22 @@ class ReviewAttemptData {
   final String previousMasteryState;
   final String newMasteryState;
   final String? nextReviewAt;
+  final String? reviewMode;
+  final String? targetVerificationStatus;
+  final String targetExpression;
   final int? scheduledIntervalHours;
+
+  String? get intervalLabel {
+    if (reviewMode == 'drill') {
+      if (nextReviewAt == null) return null;
+      final date = DateTime.tryParse(nextReviewAt!)?.toLocal();
+      if (date == null) return null;
+      if (!date.isAfter(DateTime.now())) return '正式盲测已到期';
+      return '下次盲测 ${date.month}月${date.day}日 ${date.hour}:${date.minute.toString().padLeft(2, '0')}';
+    }
+    return formatScheduledIntervalLabel(scheduledIntervalHours);
+  }
+
   final String createdAt;
   final String? correctOptionId;
   final String? meaningZh;
@@ -507,6 +532,9 @@ class ReviewAttemptData {
     final rawResponses =
         json['suggestedResponses'] as List<dynamic>? ?? const [];
     return ReviewAttemptData(
+      reviewMode: json['reviewMode']?.toString(),
+      targetVerificationStatus: json['targetVerificationStatus']?.toString(),
+      targetExpression: json['targetExpression']?.toString() ?? '',
       evidenceId: json['evidenceId']?.toString() ?? '',
       outcome: json['outcome']?.toString() ?? 'partial',
       assistanceLevel: json['assistanceLevel']?.toString() ?? 'none',
@@ -537,3 +565,12 @@ class ReviewAttemptData {
     );
   }
 }
+
+String _errorLabel(String category) => switch (category) {
+  'grammar' => '语法',
+  'word_choice' => '用词',
+  'chinglish' => '中式表达',
+  'missing_info' => '遗漏信息',
+  'tone' => '语气自然度',
+  _ => '改进点',
+};

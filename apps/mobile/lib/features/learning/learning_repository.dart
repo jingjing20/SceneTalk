@@ -66,7 +66,7 @@ class LearningRepository {
     required String knowledgeItemId,
     required String variantId,
     required String selectedOptionId,
-    required bool usedAssistance,
+    required String assistanceLevel,
     required String idempotencyKey,
   }) async {
     try {
@@ -76,7 +76,7 @@ class LearningRepository {
           'knowledgeItemId': knowledgeItemId,
           'variantId': variantId,
           'selectedOptionId': selectedOptionId,
-          'usedAssistance': usedAssistance,
+          'assistanceLevel': assistanceLevel,
           'idempotencyKey': idempotencyKey,
         },
       );

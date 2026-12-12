@@ -378,27 +378,25 @@ class _ReviewItemCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  if (item.isListeningIntent) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.brandPrimarySoft,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Text(
-                        '听懂对方',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.brandPrimary,
-                        ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.brandPrimarySoft,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      item.isListeningIntent ? '听懂对方' : '我要说的',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.brandPrimary,
                       ),
                     ),
-                    const SizedBox(width: 6),
-                  ],
+                  ),
+                  const SizedBox(width: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -444,23 +442,6 @@ class _ReviewItemCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              Text(
-                item.expression,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.inkPrimary,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                item.meaningZh,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  color: AppColors.inkSecondary,
-                ),
-              ),
               if (item.sourceLessonTitle != null &&
                   item.sourceLessonTitle!.isNotEmpty) ...[
                 const SizedBox(height: 6),
@@ -486,7 +467,7 @@ class _ReviewItemCard extends StatelessWidget {
                     border: Border.all(color: AppColors.border),
                   ),
                   child: Text(
-                    '上次错因：${item.latestError!.wrongText} -> ${item.latestError!.correctedText}',
+                    '上次卡点 · ${item.latestError!.categoryLabel}',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
