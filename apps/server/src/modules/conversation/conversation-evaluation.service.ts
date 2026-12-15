@@ -11,6 +11,7 @@ import {
   ErrorCategory,
   EvidenceOutcome,
   EvidenceSourceType,
+  KnowledgeMasteryState,
   LessonProgressStatus,
   Prisma,
 } from '@prisma/client';
@@ -25,12 +26,15 @@ import { PrismaService } from '../../infra/prisma/prisma.service';
 import { MasteryDerivationService } from '../review/mastery-derivation.service';
 import { finishConversationSchema } from './conversation.dto';
 import {
+  applyLocalRevealsToTurns,
   assertUuidOrNotFound,
   buildSessionPromptContext,
   computeExamPassed,
+  computeInteractionMetrics,
   loadFullConversationSession,
   mapConversationAiError,
   parseSummaryFeedback,
+  persistTurnReveals,
 } from './conversation.helpers';
 import {
   ConversationSummaryFeedbackDto,
@@ -135,6 +139,19 @@ export class ConversationEvaluationService {
       item => validExpressionIds.has(item.knowledgeItemId),
     );
 
+    const {
+      idempotencyKey,
+      revealedTranscriptTurnIds,
+      revealedTranslationTurnIds,
+    } = parsed.data;
+    const turnsWithReveals = applyLocalRevealsToTurns(
+      mode,
+      session.turns,
+      revealedTranscriptTurnIds,
+      revealedTranslationTurnIds,
+    );
+    const interactionMetrics = computeInteractionMetrics(mode, turnsWithReveals);
+
     const summaryFeedback: ConversationSummaryFeedbackDto = {
       outcome: evaluation.outcome as EvidenceOutcome,
       overallFeedback: evaluation.overallFeedback,
@@ -157,6 +174,7 @@ export class ConversationEvaluationService {
             ? c.knowledgeItemId
             : null,
       })),
+      interactionMetrics,
     };
 
     const passed = computeExamPassed(
@@ -195,13 +213,21 @@ export class ConversationEvaluationService {
           throw new FinishConcurrencyConflictError();
         }
 
+        await persistTurnReveals(
+          tx,
+          session.id,
+          mode,
+          revealedTranscriptTurnIds,
+          revealedTranslationTurnIds,
+        );
+
         const evidence = await tx.evidenceRecord.create({
           data: {
             userId,
             lessonId: session.lessonId,
             communicationTaskId: session.communicationTaskId,
             conversationSessionId: session.id,
-            idempotencyKey: parsed.data.idempotencyKey,
+            idempotencyKey,
             sourceType: EvidenceSourceType.conversation,
             assistanceLevel: session.highestAssistanceLevel,
             userAnswer: userAnswerSummary,
@@ -254,14 +280,6 @@ export class ConversationEvaluationService {
           });
         }
 
-        for (const knowledgeItemId of touchedKnowledgeIds) {
-          await this.masteryDerivation.recomputeKnowledgeItem(
-            tx,
-            userId,
-            knowledgeItemId,
-          );
-        }
-
         await tx.conversationSession.update({
           where: { id: session.id },
           data: { evidenceId: evidence.id },
@@ -269,6 +287,17 @@ export class ConversationEvaluationService {
 
         if (mode === ConversationSessionMode.lesson_exam && session.lessonId) {
           if (passed === true) {
+            const existingProgress = tx.lessonProgress?.findUnique
+              ? await tx.lessonProgress.findUnique({
+                  where: {
+                    userId_lessonId: { userId, lessonId: session.lessonId },
+                  },
+                  select: { completedAt: true },
+                })
+              : null;
+            const preservedCompletedAt =
+              existingProgress?.completedAt ?? completedAt;
+
             await tx.lessonProgress.upsert({
               where: {
                 userId_lessonId: { userId, lessonId: session.lessonId },
@@ -277,13 +306,35 @@ export class ConversationEvaluationService {
                 userId,
                 lessonId: session.lessonId,
                 status: LessonProgressStatus.completed,
-                completedAt,
+                completedAt: preservedCompletedAt,
               },
               update: {
                 status: LessonProgressStatus.completed,
-                completedAt,
+                completedAt: preservedCompletedAt,
               },
             });
+
+            if (tx.lessonKnowledgeItem?.findMany) {
+              const unscheduledLinks = await tx.lessonKnowledgeItem.findMany({
+                where: {
+                  lessonId: session.lessonId,
+                  knowledgeItem: {
+                    userId,
+                    nextReviewAt: null,
+                    masteryState: {
+                      in: [
+                        KnowledgeMasteryState.unseen,
+                        KnowledgeMasteryState.exposed,
+                      ],
+                    },
+                  },
+                },
+                select: { knowledgeItemId: true },
+              });
+              for (const link of unscheduledLinks) {
+                touchedKnowledgeIds.add(link.knowledgeItemId);
+              }
+            }
           } else {
             await tx.lessonProgress.upsert({
               where: {
@@ -297,6 +348,14 @@ export class ConversationEvaluationService {
               update: {},
             });
           }
+        }
+
+        for (const knowledgeItemId of touchedKnowledgeIds) {
+          await this.masteryDerivation.recomputeKnowledgeItem(
+            tx,
+            userId,
+            knowledgeItemId,
+          );
         }
 
         if (scenarioId && tx.scenario?.updateMany) {
@@ -327,6 +386,7 @@ export class ConversationEvaluationService {
       hintCount,
       maxHints: session.maxHints ?? null,
       passed,
+      interactionMetrics,
       outcome: summaryFeedback.outcome,
       overallFeedback: summaryFeedback.overallFeedback,
       strengths: summaryFeedback.strengths,
@@ -364,6 +424,9 @@ export class ConversationEvaluationService {
       hintCount: session.hintCount ?? 0,
       maxHints: session.maxHints ?? null,
       passed: session.passed ?? null,
+      interactionMetrics:
+        cached.interactionMetrics ??
+        computeInteractionMetrics(mode, session.turns),
       outcome: cached.outcome,
       overallFeedback: cached.overallFeedback,
       strengths: cached.strengths,

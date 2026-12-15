@@ -173,7 +173,12 @@ export interface DailyReviewPlanDto {
 export interface ReviewSummaryResponse {
   dueCount: number;
   recentErrorCount: number;
-  dueBreakdown: { recentErrorCount: number; needsIndependentCount: number; scheduledDueCount: number };
+  dueBreakdown: {
+    recentErrorCount: number;
+    needsIndependentCount: number;
+    scheduledDueCount: number;
+    firstRecallCount: number;
+  };
   assistedCount: number;
   independentCount: number;
   retainedCount: number;
@@ -325,6 +330,7 @@ export class ReviewService {
         recentErrorCount,
         needsIndependentCount: dueItems.filter(i => i.priorityReason === 'needs_independent').length,
         scheduledDueCount: dueItems.filter(i => i.priorityReason === 'scheduled_due').length,
+        firstRecallCount: dueItems.filter(i => i.priorityReason === 'first_recall').length,
       },
       assistedCount,
       independentCount,

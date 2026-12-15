@@ -24,6 +24,12 @@ export const createScenarioExamSchema = z.object({
   forceNew: z.boolean().optional().default(false),
 });
 
+const revealedTurnIdsSchema = z
+  .array(z.string().uuid('turnId must be a valid UUID'))
+  .max(30)
+  .optional()
+  .default([]);
+
 export const submitTurnSchema = z.object({
   textEn: z
     .string()
@@ -34,8 +40,12 @@ export const submitTurnSchema = z.object({
   assistanceLevel: z.enum(['none', 'hint', 'full_reference']),
   sttDurationMs: z.number().int().min(0).max(120_000).optional(),
   idempotencyKey: z.string().uuid('idempotencyKey must be a valid UUID'),
+  revealedTranscriptTurnIds: revealedTurnIdsSchema,
+  revealedTranslationTurnIds: revealedTurnIdsSchema,
 });
 
 export const finishConversationSchema = z.object({
   idempotencyKey: z.string().uuid('idempotencyKey must be a valid UUID'),
+  revealedTranscriptTurnIds: revealedTurnIdsSchema,
+  revealedTranslationTurnIds: revealedTurnIdsSchema,
 });

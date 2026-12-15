@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { LessonMaterialStatus } from '@prisma/client';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { LessonMaterialStatus, LessonProgressStatus } from '@prisma/client';
 import { AiInvalidOutputError, AiTimeoutError } from '../../ai/ai-errors';
 import { LessonMaterialGeneratorService } from '../../ai/lesson-material-generator.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { MasteryDerivationService } from '../review/mastery-derivation.service';
 import {
   hydrateAndSaveLessonMaterial,
   HydratedExpression,
@@ -18,6 +19,7 @@ export class LessonMaterialExecutorService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly generator: LessonMaterialGeneratorService,
+    @Optional() private readonly masteryDerivation?: MasteryDerivationService,
   ) {}
 
   async execute(materialId: string): Promise<void> {
@@ -78,12 +80,42 @@ export class LessonMaterialExecutorService {
       });
 
       await this.prisma.$transaction(async (tx) => {
-        await hydrateAndSaveLessonMaterial(tx, {
+        const hydrated = await hydrateAndSaveLessonMaterial(tx, {
           userId: material.userId,
           lessonId: material.lessonId,
           materialId: material.id,
           generated,
         });
+
+        const progress = tx.lessonProgress?.findUnique
+          ? await tx.lessonProgress.findUnique({
+              where: {
+                userId_lessonId: {
+                  userId: material.userId,
+                  lessonId: material.lessonId,
+                },
+              },
+              select: { status: true, completedAt: true },
+            })
+          : null;
+
+        if (
+          progress?.status === LessonProgressStatus.completed &&
+          progress.completedAt &&
+          typeof tx.knowledgeItem?.findFirst === 'function'
+        ) {
+          const itemIds = new Set<string>([
+            ...hydrated.groups.flatMap((g) =>
+              g.expressions.map((e) => e.knowledgeItemId),
+            ),
+            ...hydrated.listeningIntents.map((i) => i.knowledgeItemId),
+          ]);
+          const derivation =
+            this.masteryDerivation ?? new MasteryDerivationService(this.prisma);
+          for (const itemId of itemIds) {
+            await derivation.recomputeKnowledgeItem(tx, material.userId, itemId);
+          }
+        }
       });
 
       const exprCount = generated.groups.reduce(

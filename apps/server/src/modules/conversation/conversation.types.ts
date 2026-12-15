@@ -25,6 +25,14 @@ export interface ConversationChecklistItemDto {
   evidenceZh: string;
 }
 
+export interface ConversationInteractionMetricsDto {
+  voiceTurnCount: number;
+  textTurnCount: number;
+  partnerTurnCount: number;
+  transcriptRevealCount: number;
+  translationRevealCount: number;
+}
+
 export interface ConversationSummaryFeedbackDto {
   outcome: EvidenceOutcome;
   overallFeedback: string;
@@ -33,6 +41,7 @@ export interface ConversationSummaryFeedbackDto {
   demonstratedKnowledgeItemIds: string[];
   demonstratedItems: Array<{ knowledgeItemId: string; matchedUtteranceSegment: string }>;
   corrections: ConversationCorrectionDto[];
+  interactionMetrics?: ConversationInteractionMetricsDto;
 }
 
 export interface ConversationTurnDto {
@@ -43,6 +52,8 @@ export interface ConversationTurnDto {
   translationZh: string | null;
   inputMode: ConversationInputMode | null;
   assistanceLevel: AssistanceLevel | null;
+  transcriptRevealed: boolean;
+  translationRevealed: boolean;
   coachHint: NextTurnAssist | null;
   createdAt: string;
 }
@@ -59,6 +70,7 @@ export interface ConversationSessionDto {
   maxHints: number | null;
   passed: boolean | null;
   highestAssistanceLevel: AssistanceLevel;
+  interactionMetrics: ConversationInteractionMetricsDto;
   evidenceId: string | null;
   summaryFeedback: ConversationSummaryFeedbackDto | null;
   startedAt: string;
@@ -124,6 +136,7 @@ export interface SubmitTurnResponse {
     hintCount: number;
     maxHints: number | null;
     highestAssistanceLevel: AssistanceLevel;
+    interactionMetrics: ConversationInteractionMetricsDto;
   };
   userTurn: ConversationTurnDto;
   assistantTurn: ConversationTurnDto;
@@ -139,6 +152,7 @@ export interface FinishConversationResponse {
   hintCount: number;
   maxHints: number | null;
   passed: boolean | null;
+  interactionMetrics: ConversationInteractionMetricsDto;
   outcome: EvidenceOutcome;
   overallFeedback: string;
   strengths: string[];

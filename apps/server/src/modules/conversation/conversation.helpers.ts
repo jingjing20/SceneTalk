@@ -29,6 +29,7 @@ import {
   SCENARIO_EXAM_MIN_TURNS,
 } from './conversation.dto';
 import {
+  ConversationInteractionMetricsDto,
   ConversationSessionDto,
   ConversationSummaryFeedbackDto,
   ConversationTurnDto,
@@ -369,6 +370,152 @@ export function sanitizeCoachHint(
   };
 }
 
+export interface TurnMetricsLike {
+  id: string;
+  speaker: ConversationSpeaker;
+  inputMode: ConversationInputMode | null;
+  transcriptRevealed?: boolean | null;
+  translationRevealed?: boolean | null;
+}
+
+export function applyLocalRevealsToTurns<T extends TurnMetricsLike>(
+  mode: ConversationSessionMode,
+  turns: ReadonlyArray<T>,
+  revealedTranscriptTurnIds: ReadonlyArray<string>,
+  revealedTranslationTurnIds: ReadonlyArray<string>,
+): T[] {
+  const transcriptSet = isExamMode(mode)
+    ? new Set(revealedTranscriptTurnIds)
+    : new Set<string>();
+  const translationSet = new Set(revealedTranslationTurnIds);
+
+  return turns.map((turn) => {
+    if (turn.speaker !== ConversationSpeaker.assistant) {
+      return turn;
+    }
+    const transcriptRevealed =
+      Boolean(turn.transcriptRevealed) || transcriptSet.has(turn.id);
+    const translationRevealed =
+      Boolean(turn.translationRevealed) || translationSet.has(turn.id);
+    if (
+      transcriptRevealed === Boolean(turn.transcriptRevealed) &&
+      translationRevealed === Boolean(turn.translationRevealed)
+    ) {
+      return turn;
+    }
+    return { ...turn, transcriptRevealed, translationRevealed };
+  });
+}
+
+export async function persistTurnReveals(
+  tx: {
+    conversationTurn?: {
+      updateMany?: (args: {
+        where: {
+          sessionId: string;
+          speaker: ConversationSpeaker;
+          id: { in: string[] };
+        };
+        data: { transcriptRevealed?: boolean; translationRevealed?: boolean };
+      }) => Promise<unknown>;
+    };
+  },
+  sessionId: string,
+  mode: ConversationSessionMode,
+  revealedTranscriptTurnIds: ReadonlyArray<string>,
+  revealedTranslationTurnIds: ReadonlyArray<string>,
+): Promise<void> {
+  if (!tx.conversationTurn?.updateMany) {
+    return;
+  }
+
+  const transcriptIds = isExamMode(mode)
+    ? [...new Set(revealedTranscriptTurnIds)]
+    : [];
+  const translationIds = [...new Set(revealedTranslationTurnIds)];
+
+  if (transcriptIds.length > 0) {
+    await tx.conversationTurn.updateMany({
+      where: {
+        sessionId,
+        speaker: ConversationSpeaker.assistant,
+        id: { in: transcriptIds },
+      },
+      data: { transcriptRevealed: true },
+    });
+  }
+
+  if (translationIds.length > 0) {
+    await tx.conversationTurn.updateMany({
+      where: {
+        sessionId,
+        speaker: ConversationSpeaker.assistant,
+        id: { in: translationIds },
+      },
+      data: { translationRevealed: true },
+    });
+  }
+}
+
+export function computeInteractionMetrics(
+  mode: ConversationSessionMode,
+  turns: ReadonlyArray<TurnMetricsLike>,
+): ConversationInteractionMetricsDto {
+  let voiceTurnCount = 0;
+  let textTurnCount = 0;
+  let partnerTurnCount = 0;
+  let transcriptRevealCount = 0;
+  let translationRevealCount = 0;
+  const trackTranscript = isExamMode(mode);
+
+  for (const turn of turns) {
+    if (turn.speaker === ConversationSpeaker.user) {
+      if (turn.inputMode === ConversationInputMode.voice) voiceTurnCount += 1;
+      if (turn.inputMode === ConversationInputMode.text) textTurnCount += 1;
+      continue;
+    }
+    partnerTurnCount += 1;
+    if (trackTranscript && turn.transcriptRevealed) transcriptRevealCount += 1;
+    if (turn.translationRevealed) translationRevealCount += 1;
+  }
+
+  return {
+    voiceTurnCount,
+    textTurnCount,
+    partnerTurnCount,
+    transcriptRevealCount,
+    translationRevealCount,
+  };
+}
+
+function parseInteractionMetrics(
+  raw: unknown,
+): ConversationInteractionMetricsDto | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const keys = [
+    'voiceTurnCount',
+    'textTurnCount',
+    'partnerTurnCount',
+    'transcriptRevealCount',
+    'translationRevealCount',
+  ] as const;
+  for (const key of keys) {
+    if (typeof obj[key] !== 'number' || !Number.isFinite(obj[key])) {
+      return undefined;
+    }
+  }
+  return {
+    voiceTurnCount: obj.voiceTurnCount as number,
+    textTurnCount: obj.textTurnCount as number,
+    partnerTurnCount: obj.partnerTurnCount as number,
+    transcriptRevealCount: obj.transcriptRevealCount as number,
+    translationRevealCount: obj.translationRevealCount as number,
+  };
+}
+
 export function parseSummaryFeedback(
   raw: unknown,
 ): ConversationSummaryFeedbackDto | null {
@@ -379,6 +526,7 @@ export function parseSummaryFeedback(
   if (!obj.outcome || typeof obj.overallFeedback !== 'string') {
     return null;
   }
+  const interactionMetrics = parseInteractionMetrics(obj.interactionMetrics);
   return {
     outcome: obj.outcome,
     overallFeedback: obj.overallFeedback,
@@ -391,6 +539,7 @@ export function parseSummaryFeedback(
       ? obj.demonstratedKnowledgeItemIds
       : [],
     corrections: Array.isArray(obj.corrections) ? obj.corrections : [],
+    ...(interactionMetrics ? { interactionMetrics } : {}),
   };
 }
 
@@ -403,6 +552,8 @@ export function mapConversationTurn(
     translationZh: string | null;
     inputMode: ConversationInputMode | null;
     assistanceLevel: AssistanceLevel | null;
+    transcriptRevealed?: boolean | null;
+    translationRevealed?: boolean | null;
     coachHintJson: unknown;
     createdAt: Date;
   },
@@ -421,6 +572,8 @@ export function mapConversationTurn(
     translationZh: turn.translationZh,
     inputMode: turn.inputMode,
     assistanceLevel: turn.assistanceLevel,
+    transcriptRevealed: isExamMode(mode) && Boolean(turn.transcriptRevealed),
+    translationRevealed: Boolean(turn.translationRevealed),
     coachHint: sanitizeCoachHint(rawHint, mode),
     createdAt: turn.createdAt.toISOString(),
   };
@@ -450,11 +603,18 @@ export function mapConversationSession(session: {
     translationZh: string | null;
     inputMode: ConversationInputMode | null;
     assistanceLevel: AssistanceLevel | null;
+    transcriptRevealed?: boolean | null;
+    translationRevealed?: boolean | null;
     coachHintJson: unknown;
     createdAt: Date;
   }>;
 }): ConversationSessionDto {
   const mode = session.mode ?? ConversationSessionMode.practice;
+  const summaryFeedback = parseSummaryFeedback(session.summaryFeedbackJson);
+  const interactionMetrics =
+    summaryFeedback?.interactionMetrics ??
+    computeInteractionMetrics(mode, session.turns);
+
   return {
     id: session.id,
     mode,
@@ -467,8 +627,9 @@ export function mapConversationSession(session: {
     maxHints: session.maxHints ?? null,
     passed: session.passed ?? null,
     highestAssistanceLevel: session.highestAssistanceLevel,
+    interactionMetrics,
     evidenceId: session.evidenceId,
-    summaryFeedback: parseSummaryFeedback(session.summaryFeedbackJson),
+    summaryFeedback,
     startedAt: session.startedAt.toISOString(),
     completedAt: session.completedAt ? session.completedAt.toISOString() : null,
     turns: session.turns.map((t) => mapConversationTurn(t, mode)),

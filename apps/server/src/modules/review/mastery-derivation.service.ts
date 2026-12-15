@@ -2,10 +2,16 @@ import { Injectable } from '@nestjs/common';
 import {
   EvidenceSourceType,
   KnowledgeMasteryState,
+  LessonProgressStatus,
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
-import { deriveKnowledgeMastery, DerivedKnowledgeMastery, MasteryEvent } from './mastery-rules';
+import {
+  deriveKnowledgeMastery,
+  DerivedKnowledgeMastery,
+  MasteryEvent,
+  resolveFirstRecallAt,
+} from './mastery-rules';
 
 export const masteryEvidenceSelect = {
   id: true,
@@ -40,6 +46,7 @@ export interface RecomputeMasteryResult {
   promotionBlock: DerivedKnowledgeMastery['promotionBlock'];
   previousMasteryState: KnowledgeMasteryState;
   newMasteryState: KnowledgeMasteryState;
+  previousNextReviewAt: Date | null;
   lastReviewedAt: Date | null;
   nextReviewAt: Date | null;
   scheduledIntervalHours: number | null;
@@ -72,7 +79,7 @@ export class MasteryDerivationService {
       return null;
     }
 
-    const [evidences, convErrors] = await Promise.all([
+    const [evidences, convErrors, completedLessonLinks] = await Promise.all([
       tx.evidenceRecord.findMany({
         where: {
           userId,
@@ -103,6 +110,38 @@ export class MasteryDerivationService {
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       }),
+      tx.lessonKnowledgeItem?.findMany
+        ? tx.lessonKnowledgeItem.findMany({
+            where: {
+              knowledgeItemId,
+              lesson: {
+                progress: {
+                  some: {
+                    userId,
+                    status: LessonProgressStatus.completed,
+                    completedAt: { not: null },
+                  },
+                },
+              },
+            },
+            select: {
+              material: { select: { createdAt: true } },
+              lesson: {
+                select: {
+                  progress: {
+                    where: {
+                      userId,
+                      status: LessonProgressStatus.completed,
+                      completedAt: { not: null },
+                    },
+                    select: { completedAt: true },
+                    take: 1,
+                  },
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
     const events: MasteryEvent[] = [
@@ -114,15 +153,28 @@ export class MasteryDerivationService {
       })),
     ];
 
+    const firstRecallAt = resolveFirstRecallAt(
+      completedLessonLinks.map((link) => ({
+        lessonCompletedAt: link.lesson.progress[0]?.completedAt ?? null,
+        materialCreatedAt: link.material.createdAt,
+      })),
+    );
+
     const hasExposure =
       item._count.lessonLinks > 0 ||
       item.masteryState !== KnowledgeMasteryState.unseen;
-    const derived = deriveKnowledgeMastery({ hasExposure, events });
+    const derived = deriveKnowledgeMastery({
+      hasExposure,
+      events,
+      firstRecallAt,
+    });
 
+    const previousMasteryState = item.masteryState;
+    const previousNextReviewAt = item.nextReviewAt;
     const { masteryState, lastReviewedAt, nextReviewAt } = derived;
-    const changed = item.masteryState !== masteryState ||
+    const changed = previousMasteryState !== masteryState ||
       item.lastReviewedAt?.getTime() !== lastReviewedAt?.getTime() ||
-      item.nextReviewAt?.getTime() !== nextReviewAt?.getTime();
+      previousNextReviewAt?.getTime() !== nextReviewAt?.getTime();
     if (changed && !dryRun) {
       await tx.knowledgeItem.update({
         where: { id: item.id, userId },
@@ -133,8 +185,9 @@ export class MasteryDerivationService {
     return {
       changed,
       promotionBlock: derived.promotionBlock,
-      previousMasteryState: item.masteryState,
+      previousMasteryState,
       newMasteryState: derived.masteryState,
+      previousNextReviewAt,
       lastReviewedAt: derived.lastReviewedAt,
       nextReviewAt: derived.nextReviewAt,
       scheduledIntervalHours: derived.scheduledIntervalHours,

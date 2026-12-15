@@ -29,9 +29,11 @@ import {
   UploadedAudioFile,
 } from './conversation.dto';
 import {
+  applyLocalRevealsToTurns,
   assertExamAssistanceAllowed,
   assertUuidOrNotFound,
   buildSessionPromptContext,
+  computeInteractionMetrics,
   extractLessonExpressions,
   extractLessonListeningIntents,
   loadFullConversationSession,
@@ -39,6 +41,7 @@ import {
   mapConversationSession,
   mapConversationTurn,
   maxAssistanceLevel,
+  persistTurnReveals,
 } from './conversation.helpers';
 import {
   FinishConversationResponse,
@@ -419,8 +422,15 @@ export class ConversationService {
     }
 
     const mode = session.mode ?? ConversationSessionMode.practice;
-    const { textEn, inputMode, assistanceLevel, sttDurationMs, idempotencyKey } =
-      parsed.data;
+    const {
+      textEn,
+      inputMode,
+      assistanceLevel,
+      sttDurationMs,
+      idempotencyKey,
+      revealedTranscriptTurnIds,
+      revealedTranslationTurnIds,
+    } = parsed.data;
 
     const existingResponse = this.buildIdempotentTurnResponse(
       session,
@@ -515,6 +525,14 @@ export class ConversationService {
           throw new TurnConcurrencyConflictError();
         }
 
+        await persistTurnReveals(
+          tx,
+          session.id,
+          mode,
+          revealedTranscriptTurnIds,
+          revealedTranslationTurnIds,
+        );
+
         const userTurn = await tx.conversationTurn.create({
           data: {
             sessionId: session.id,
@@ -552,6 +570,17 @@ export class ConversationService {
       throw error;
     }
 
+    const interactionMetrics = computeInteractionMetrics(mode, [
+      ...applyLocalRevealsToTurns(
+        mode,
+        session.turns,
+        revealedTranscriptTurnIds,
+        revealedTranslationTurnIds,
+      ),
+      saved.userTurn,
+      saved.assistantTurn,
+    ]);
+
     return {
       session: {
         id: session.id,
@@ -562,6 +591,7 @@ export class ConversationService {
         hintCount: nextHintCount,
         maxHints: session.maxHints ?? null,
         highestAssistanceLevel: nextHighestAssistance,
+        interactionMetrics,
       },
       userTurn: mapConversationTurn(saved.userTurn, mode),
       assistantTurn: mapConversationTurn(saved.assistantTurn, mode),
@@ -597,6 +627,7 @@ export class ConversationService {
         hintCount: session.hintCount ?? 0,
         maxHints: session.maxHints ?? null,
         highestAssistanceLevel: session.highestAssistanceLevel,
+        interactionMetrics: computeInteractionMetrics(mode, session.turns),
       },
       userTurn: mapConversationTurn(existingUserTurn, mode),
       assistantTurn: mapConversationTurn(pairedAssistant, mode),

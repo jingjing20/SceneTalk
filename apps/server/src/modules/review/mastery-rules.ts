@@ -15,6 +15,7 @@ export const INDEPENDENT_REVIEW_INTERVAL_DAYS = 3;
 export const RETAINED_INTERVAL_STEPS_DAYS = [7, 14, 30, 60] as const;
 export const RETAINED_REVIEW_INTERVAL_DAYS = RETAINED_INTERVAL_STEPS_DAYS[0];
 export const REVIEW_RETRY_COOLDOWN_HOURS = 4;
+export const FIRST_RECALL_DELAY_HOURS = 24;
 
 export const DEFAULT_TZ_OFFSET_MINUTES = 480;
 export const MIN_TZ_OFFSET_MINUTES = -720;
@@ -30,6 +31,7 @@ export type ReviewPriorityReason =
   | 'recent_error'
   | 'needs_independent'
   | 'scheduled_due'
+  | 'first_recall'
   | 'mastered';
 
 export type MasteryEvent =
@@ -88,9 +90,32 @@ export function hasUnresolvedError(events: readonly MasteryEvent[]): boolean {
   return false;
 }
 
+export function resolveFirstRecallAt(
+  completedLinks: ReadonlyArray<{
+    lessonCompletedAt: Date | null;
+    materialCreatedAt: Date;
+  }>,
+): Date | null {
+  let minAnchorMs: number | null = null;
+  for (const link of completedLinks) {
+    if (!link.lessonCompletedAt) continue;
+    const anchorMs = Math.max(
+      link.lessonCompletedAt.getTime(),
+      link.materialCreatedAt.getTime(),
+    );
+    if (minAnchorMs === null || anchorMs < minAnchorMs) {
+      minAnchorMs = anchorMs;
+    }
+  }
+  return minAnchorMs === null
+    ? null
+    : new Date(minAnchorMs + FIRST_RECALL_DELAY_HOURS * MS_PER_HOUR);
+}
+
 export function deriveKnowledgeMastery(input: {
   hasExposure: boolean;
   events: MasteryEvent[];
+  firstRecallAt?: Date | null;
 }): DerivedKnowledgeMastery {
   const sorted = [...input.events].sort(compareEvents);
   const result: DerivedKnowledgeMastery = {
@@ -241,6 +266,14 @@ export function deriveKnowledgeMastery(input: {
       resetTo('independent', INDEPENDENT_HOURS);
     }
   }
+  if (
+    result.masteryState === KnowledgeMasteryState.exposed &&
+    !result.nextReviewAt &&
+    input.firstRecallAt
+  ) {
+    result.nextReviewAt = input.firstRecallAt;
+    result.scheduledIntervalHours = FIRST_RECALL_DELAY_HOURS;
+  }
   return result;
 }
 
@@ -295,6 +328,9 @@ export function classifyReviewPriority(input: {
     if (input.masteryState === KnowledgeMasteryState.assisted) {
       return { isDue: true, priorityRank: 2, reason: 'needs_independent' };
     }
+    if (input.masteryState === KnowledgeMasteryState.exposed) {
+      return { isDue: true, priorityRank: 4, reason: 'first_recall' };
+    }
     return { isDue: true, priorityRank: 3, reason: 'scheduled_due' };
   }
 
@@ -302,7 +338,7 @@ export function classifyReviewPriority(input: {
     input.masteryState === KnowledgeMasteryState.independent ||
     input.masteryState === KnowledgeMasteryState.retained
   ) {
-    return { isDue: false, priorityRank: 4, reason: 'mastered' };
+    return { isDue: false, priorityRank: 5, reason: 'mastered' };
   }
 
   return null;

@@ -16,7 +16,13 @@ export async function recompute(prisma: PrismaService, dryRun: boolean) {
       { isolationLevel: 'Serializable' },
     );
     if (!result?.changed) continue;
-    const key = result.previousMasteryState + ' -> ' + result.newMasteryState;
+    const isNewlyScheduled =
+      result.previousMasteryState === result.newMasteryState &&
+      !result.previousNextReviewAt &&
+      result.nextReviewAt !== null;
+    const key = isNewlyScheduled
+      ? `${result.previousMasteryState} -> ${result.newMasteryState} (scheduled)`
+      : `${result.previousMasteryState} -> ${result.newMasteryState}`;
     changes[key] = (changes[key] ?? 0) + 1;
     affected++;
   }
