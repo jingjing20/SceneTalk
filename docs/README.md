@@ -42,6 +42,7 @@
 | I9 | 听懂对方：对方意图、多说法变体与听力理解练习 | [listening-comprehension.md](modules/learning/features/listening-comprehension.md) | `approved` |
 | I10 | 递进间隔复习调度与每日学习任务 | [spaced-repetition-and-daily-plan.md](modules/review/features/spaced-repetition-and-daily-plan.md) | `approved` |
 | I11 | 学习证据可信度与掌握机制校准 | [evidence-and-mastery-calibration.md](modules/review/features/evidence-and-mastery-calibration.md) | `approved` |
+| I12 | 首次主动提取入队与考场听说辅助记录 | [first-recall-and-exam-telemetry.md](modules/review/features/first-recall-and-exam-telemetry.md) | `approved` |
 
 重要且跨模块的架构决策记录在 `docs/decisions/`（ADR）。`decisions/` 当前仅为路径约定，随跨模块重大决策按需建立。
 

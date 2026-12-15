@@ -74,6 +74,7 @@ V0.1 范围以本表为唯一权威定义。I1 至 I5 共同组成完整 MVP，�
 | 切片 | 交付内容 | 最小验收 | 涉及模块 | 状态 |
 | --- | --- | --- | --- | --- |
 | I11 学习证据可信度与掌握机制校准 | 首页与复习队列盲测遮罩防泄题；知识库/错题本直达「强化练习（`drill`）」与「正式盲测（`blind`）」结构化持久化隔离；补齐 `independent -> retained` 3 天到期门禁、听力三档辅助（慢速=`hint`、看原文=`full_reference`）与轻提示温和回退；引入可空 `target_demonstrated` 与 AI 原话片段 + 服务端确定性核验分离「沟通达意」与「目标表达掌握」，支持同义达意退避与可选补说；提供存量掌握度独立重算脚本与旧客户端兼容 | 详见 [I11 Spec](../modules/review/features/evidence-and-mastery-calibration.md) | 复习、学习、陪练、知识库 | 已验收 |
+| I12 首次主动提取入队与考场听说辅助记录 | 小节通关考通过 24 小时后，本课未覆盖 `exposed` 知识点以最低优先级第 4 档 `first_recall` 自动入队（受每日定额控制、零伪造证据、保留首次 `completedAt` 并支持 `mastery:recompute` 幂等补齐）；`conversation_turns` 新增 `transcript_revealed / translation_revealed` 单调持久化，会话与成绩单聚合 `interactionMetrics` 透明区分「纯听说独立通关」与「含辅助通关」 | 详见 [I12 Spec](../modules/review/features/first-recall-and-exam-telemetry.md) | 复习、陪练、学习、首页 | 已实现，待真机验收 |
 
 每次切片交付后由维护者真实使用，重点观察教材相关性、练习难度、提示依赖下降趋势、历史知识复验效果及持续使用意愿。
 

@@ -39,12 +39,13 @@ slice: I5
 ## 3. 业务规则与不变量
 
 - **用户数据隔离**：复习摘要、队列查询、出题与作答全部校验 `user_id` 归属；访问非当前用户知识点统一返回 `404`。
-- **掌握与排期**：按 [I11](evidence-and-mastery-calibration.md) 第 3 节归约。教材关联或已有曝光从 `exposed` 起算。无作答且无错题时不排期。表达按 `target_demonstrated` 与核验状态区分达意和目标命中，听力沿用选项判定。只有达到晋升间隔、通过近期辅助检查的无提示正式盲测才可进入 `retained`。轻提示通过在正式复习中回退一档，完整参考通过回退至 `assisted`。
+- **掌握与排期**：按 [I11](evidence-and-mastery-calibration.md) 第 3 节与 [I12](first-recall-and-exam-telemetry.md) 第 3.1 节归约。教材关联或已有曝光从 `exposed` 起算；未通关课程且无作答与错题时不排期，小节通关 24 小时后未覆盖 `exposed` 条目以 `first_recall` 自动进入首次盲测。表达按 `target_demonstrated` 与核验状态区分达意和目标命中，听力沿用选项判定。只有达到晋升间隔、通过近期辅助检查的无提示正式盲测才可进入 `retained`。轻提示通过在正式复习中回退一档，完整参考通过回退至 `assisted`。
 - **证据隔离**：知识库直达与揭晓答案后的补说均为 `drill`，不覆盖既有排期。队列判断近期未解决错误和展示上次错因时同时排除强化练习证据与关联错误。
 - **待复习队列优先级排序**：
   1. `recent_error`（按 [I11 第 3.5 节](evidence-and-mastery-calibration.md) 判定仍有未解决错误）
   2. `needs_independent`（状态为 `assisted`，曾借助提示或参考表达，待无提示验证）
   3. `scheduled_due`（状态为 `independent / retained` 且 `next_review_at <= now`）
+  4. `first_recall`（按 [I12](first-recall-and-exam-telemetry.md) 已通关课程 24 小时后仍处于 `exposed` 的首次盲测条目）
   同优先级内按 `next_review_at asc, updated_at asc` 排序。
 - **CommunicationTask 达成态确定性派生**：
   - 基于该任务 `source_type = 'conversation'` 历史证据：`pass && assistanceLevel === 'none'` -> `independent`；存在 `pass`（带提示）或 `partial` -> `assisted`；仅 `fail` -> `needs_retry`；无记录 -> `not_practiced`。

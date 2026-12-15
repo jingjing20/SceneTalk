@@ -41,7 +41,7 @@ slice: I4
    - 达到 `shouldWrapUp = true` 或 `maxTurns` 时提示收尾并引导交卷评分。
 5. **反馈报告、通关判定与重启恢复**：
    - 调用 `POST /api/v1/conversations/:sessionId/finish` 返回评估报告：
-     - 考试模式醒目展示「已通关 / 未通过」结果横幅、提示使用情况（如 `零提示独立通关` / `使用 1 次提示通关`）、逐条目标验收清单（`checklist`）、沟通亮点与语言改进点；
+     - 考试模式醒目展示「已通关 / 未通过」结果横幅，按 [I12](../../review/features/first-recall-and-exam-telemetry.md) 透明区分「纯听说独立通关」与「已通关（含辅助）」并展示语音/文字轮次与查看原文/译文次数，附逐条目标验收清单（`checklist`）、沟通亮点与语言改进点；
      - 小节通关考通过后自动同步该课状态为 `completed`（已通关）；全部小节通关后自动解锁场景综合大考；场景大考通过后标记该场景已通关。
 
 ## 3. 业务规则与不变量
@@ -118,8 +118,8 @@ stateDiagram-v2
 | `GET /api/v1/scenarios/:scenarioId/exam/latest` | 获取场景综合大考解锁状态、目标列表与最近一次大考会话 | 响应 `200`：`{ scenario: { id, title, unlocked, passedLessonCount, totalLessonCount, examPassed, tasks }, session: ConversationSessionDto \| null }` |
 | `POST /api/v1/scenarios/:scenarioId/exam` | 开始或恢复场景综合大考（全部小节未通关时返回 `409 SCENARIO_EXAM_LOCKED`） | 请求：`{ idempotencyKey, forceNew? }`；返回 `200/201` `ConversationSessionDto` |
 | `POST /api/v1/conversations/:sessionId/transcribe` | 临时转写用户语音（不落盘、不改会话状态，三模式共用） | 请求：`multipart/form-data`（字段 `audio`）；响应 `200`：`{ transcript, durationMs, model }`，供应商未返回时长时 `durationMs` 为 `null` |
-| `POST /api/v1/conversations/:sessionId/turns` | 提交单轮发言并获取 AI 角色回复与下一轮辅助包（三模式共用；考试模式强制校验提示上限与禁用参考答案） | 请求：`{ textEn, inputMode: "voice" \| "text", assistanceLevel: "none" \| "hint" \| "full_reference", sttDurationMs?, idempotencyKey }`；响应 `201`：`{ session: { id, mode, status, turnCount, maxTurns, hintCount, maxHints, highestAssistanceLevel }, userTurn, assistantTurn, shouldWrapUp }` |
-| `POST /api/v1/conversations/:sessionId/finish` | 结束当前会话并生成评估/成绩单，写入 `Evidence` 与 `ErrorRecord`，考试通过同步课程/场景通关态 | 请求：`{ idempotencyKey }`；响应 `200`：`{ sessionId, mode, status: "completed", evidenceId, highestAssistanceLevel, hintCount, maxHints, passed, outcome, overallFeedback, strengths, checklist, corrections, demonstratedKnowledgeItemIds, demonstratedItems, completedAt }` |
+| `POST /api/v1/conversations/:sessionId/turns` | 提交单轮发言并获取 AI 角色回复与下一轮辅助包（三模式共用；考试模式强制校验提示上限与禁用参考答案） | 请求：`{ textEn, inputMode: "voice" \| "text", assistanceLevel: "none" \| "hint" \| "full_reference", sttDurationMs?, idempotencyKey, revealedTranscriptTurnIds?, revealedTranslationTurnIds? }`；响应 `201`：`{ session: { id, mode, status, turnCount, maxTurns, hintCount, maxHints, highestAssistanceLevel, interactionMetrics }, userTurn, assistantTurn, shouldWrapUp }` |
+| `POST /api/v1/conversations/:sessionId/finish` | 结束当前会话并生成评估/成绩单，写入 `Evidence` 与 `ErrorRecord`，考试通过同步课程/场景通关态 | 请求：`{ idempotencyKey, revealedTranscriptTurnIds?, revealedTranslationTurnIds? }`；响应 `200`：`{ sessionId, mode, status: "completed", evidenceId, highestAssistanceLevel, hintCount, maxHints, passed, interactionMetrics, outcome, overallFeedback, strengths, checklist, corrections, demonstratedKnowledgeItemIds, demonstratedItems, completedAt }` |
 
 ### 配置变更（`.env.example`）
 
@@ -141,7 +141,7 @@ stateDiagram-v2
 
 新增表与变更：
 - `conversation_sessions`：`id`, `user_id`, `mode` (`ConversationSessionMode`, default `practice`), `scenario_id` (nullable), `learning_path_id` (nullable), `lesson_id` (nullable，场景大考为空), `communication_task_id` (nullable，场景大考为空), `idempotency_key`, `status`, `partner_role`, `scene_context_zh`, `max_turns` (default `8`), `turn_count` (default `0`), `hint_count` (default `0`), `max_hints` (nullable), `passed` (nullable boolean), `highest_assistance_level` (`AssistanceLevel`, default `none`), `summary_feedback_json` (nullable), `evidence_id` (nullable), `started_at`, `completed_at` (nullable), `created_at`, `updated_at`；唯一索引 `(user_id, lesson_id, idempotency_key)`、`(user_id, scenario_id, mode, idempotency_key)`；索引 `(user_id, lesson_id, mode, created_at)`、`(user_id, scenario_id, mode, created_at)`。
-- `conversation_turns`：`id`, `session_id`, `turn_index`, `speaker`, `text_en`, `translation_zh` (nullable), `input_mode` (nullable), `assistance_level` (nullable), `idempotency_key` (nullable), `stt_duration_ms` (nullable), `coach_hint_json` (nullable), `created_at`；唯一索引 `(session_id, turn_index)`、`(session_id, idempotency_key)`。
+- `conversation_turns`：`id`, `session_id`, `turn_index`, `speaker`, `text_en`, `translation_zh` (nullable), `input_mode` (nullable), `assistance_level` (nullable), `transcript_revealed` (boolean, default `false`), `translation_revealed` (boolean, default `false`), `idempotency_key` (nullable), `stt_duration_ms` (nullable), `coach_hint_json` (nullable), `created_at`；唯一索引 `(session_id, turn_index)`、`(session_id, idempotency_key)`。
 - `evidence_records`（增量变更，兼容已有数据）：新增可空列 `conversation_session_id`（外键指向 `conversation_sessions.id`，`onDelete: SetNull`）及唯一索引 `(user_id, conversation_session_id, idempotency_key)`。
 
 ## 6. AI 契约

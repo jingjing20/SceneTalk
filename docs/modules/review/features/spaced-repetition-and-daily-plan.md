@@ -56,7 +56,7 @@ slice: I10
   - `dailyReviewGoalMet = completedReviewCountToday >= dailyReviewLimit || dueCount === 0`。
 - **听/说平衡的今日批次算法（`selectDailyReviewSession` 纯函数）**：
   - 输入已排序的 `dueItems` 与批次上限 `batchSize`（若 `remainingLimit > 0` 取 `remainingLimit`，否则取 `dailyLimit`）；
-  - 严格按优先级档位 `priorityRank = 1 (recent_error) -> 2 (needs_independent) -> 3 (scheduled_due)` 分桶，绝不跨优先级颠倒顺序；
+  - 严格按优先级档位 `priorityRank = 1 (recent_error) -> 2 (needs_independent) -> 3 (scheduled_due) -> 4 (first_recall)` 分桶，绝不跨优先级颠倒顺序；
   - 在每个优先级桶内，按 `kind` 拆分为 `expression` 与 `listening_intent` 两个保持原序的子队列，从桶内首项对应的 `kind` 起步交替轮取，直到某一方耗尽再顺接剩余项；总计截取前 `batchSize` 条输出 `sessionItemIds`。
 - **连续学习天数（`streakDays`）规则**：
   - 活跃日定义：该本地自然日内存在至少 1 条当前用户的 `evidence_records`（任意 `source_type`，含强化练习与旧版复验），或至少 1 条 `lesson_progress.completed_at` 落在该自然日；
@@ -77,7 +77,7 @@ slice: I10
 | --- | --- | --- |
 | `tzOffsetMinutes` 非整数或超出 `-720..840` | `400 VALIDATION_ERROR` | 拦截于 API 边界，不查库 |
 | `PATCH /api/v1/profile` 的 `dailyReviewLimit` 非整数或超出 `5..50` | `400 VALIDATION_ERROR` | 拦截于 API 边界，不修改原配置 |
-| 历史旧条目尚无 `EvidenceRecord`（仅 `exposed`） | 正常返回 | 不进入 `dueItems`，不影响 `streakDays` 与 `dailyPlan` |
+| 历史旧条目尚无 `EvidenceRecord`（仅 `exposed`） | 正常返回 | 未通关课程不进入 `dueItems`；已通关课程 24h 后按 [I12](first-recall-and-exam-telemetry.md) 以 Rank 4 `first_recall` 入队 |
 | 所有场景均已归档或全部课程已完成 | `200`，`continueLesson: null` | 首页自动隐藏「继续学习」卡片，不报错 |
 | 复习提交期间网络超时 | 客户端保留既有 `idempotencyKey` | 用户重试命中既有幂等回查，不重复增加 `completedReviewCountToday` |
 
