@@ -387,19 +387,21 @@ model ConversationSession {
 }
 
 model ConversationTurn {
-  id              String                 @id @default(uuid()) @db.Uuid
-  sessionId       String                 @map("session_id") @db.Uuid
-  turnIndex       Int                    @map("turn_index")
-  speaker         ConversationSpeaker
-  textEn          String                 @map("text_en")
-  translationZh   String?                @map("translation_zh")
-  inputMode       ConversationInputMode? @map("input_mode")
-  assistanceLevel AssistanceLevel?       @map("assistance_level")
-  idempotencyKey  String?                @map("idempotency_key")
-  sttDurationMs   Int?                   @map("stt_duration_ms")
-  coachHintJson   Json?                  @map("coach_hint_json")
-  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  session         ConversationSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  id                  String                 @id @default(uuid()) @db.Uuid
+  sessionId           String                 @map("session_id") @db.Uuid
+  turnIndex           Int                    @map("turn_index")
+  speaker             ConversationSpeaker
+  textEn              String                 @map("text_en")
+  translationZh       String?                @map("translation_zh")
+  inputMode           ConversationInputMode? @map("input_mode")
+  assistanceLevel     AssistanceLevel?       @map("assistance_level")
+  transcriptRevealed  Boolean                @default(false) @map("transcript_revealed")
+  translationRevealed Boolean                @default(false) @map("translation_revealed")
+  idempotencyKey      String?                @map("idempotency_key")
+  sttDurationMs       Int?                   @map("stt_duration_ms")
+  coachHintJson       Json?                  @map("coach_hint_json")
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  session             ConversationSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@unique([sessionId, turnIndex])
   @@unique([sessionId, idempotencyKey])
