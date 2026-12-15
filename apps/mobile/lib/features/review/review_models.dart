@@ -13,6 +13,7 @@ String reviewPriorityLabel(String reason) => switch (reason) {
   'recent_error' => '近期出错',
   'needs_independent' => '待无提示验证',
   'scheduled_due' => '到期复验',
+  'first_recall' => '首次盲测',
   'mastered' => '可提前复验',
   _ => '待复习',
 };
@@ -211,6 +212,7 @@ class ReviewSummaryData {
       'recentErrorCount': '近期出错',
       'needsIndependentCount': '待独立验证',
       'scheduledDueCount': '到期复验',
+      'firstRecallCount': '首次盲测',
     };
     return ReviewSummaryData(
       dueLabels: [

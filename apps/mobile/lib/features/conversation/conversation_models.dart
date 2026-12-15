@@ -120,6 +120,44 @@ class ConversationSummaryFeedbackData {
   }
 }
 
+class ConversationInteractionMetricsData {
+  const ConversationInteractionMetricsData({
+    required this.voiceTurnCount,
+    required this.textTurnCount,
+    required this.partnerTurnCount,
+    required this.transcriptRevealCount,
+    required this.translationRevealCount,
+  });
+
+  static const empty = ConversationInteractionMetricsData(
+    voiceTurnCount: 0,
+    textTurnCount: 0,
+    partnerTurnCount: 0,
+    transcriptRevealCount: 0,
+    translationRevealCount: 0,
+  );
+
+  final int voiceTurnCount;
+  final int textTurnCount;
+  final int partnerTurnCount;
+  final int transcriptRevealCount;
+  final int translationRevealCount;
+
+  factory ConversationInteractionMetricsData.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return ConversationInteractionMetricsData(
+      voiceTurnCount: (json['voiceTurnCount'] as num?)?.toInt() ?? 0,
+      textTurnCount: (json['textTurnCount'] as num?)?.toInt() ?? 0,
+      partnerTurnCount: (json['partnerTurnCount'] as num?)?.toInt() ?? 0,
+      transcriptRevealCount:
+          (json['transcriptRevealCount'] as num?)?.toInt() ?? 0,
+      translationRevealCount:
+          (json['translationRevealCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class ConversationTurnData {
   const ConversationTurnData({
     required this.id,
@@ -129,6 +167,8 @@ class ConversationTurnData {
     required this.translationZh,
     required this.inputMode,
     required this.assistanceLevel,
+    this.transcriptRevealed = false,
+    this.translationRevealed = false,
     required this.coachHint,
     required this.createdAt,
   });
@@ -140,6 +180,8 @@ class ConversationTurnData {
   final String? translationZh;
   final String? inputMode;
   final String? assistanceLevel;
+  final bool transcriptRevealed;
+  final bool translationRevealed;
   final NextTurnAssistData? coachHint;
   final String createdAt;
 
@@ -155,6 +197,8 @@ class ConversationTurnData {
       translationZh: json['translationZh'] as String?,
       inputMode: json['inputMode'] as String?,
       assistanceLevel: json['assistanceLevel'] as String?,
+      transcriptRevealed: json['transcriptRevealed'] == true,
+      translationRevealed: json['translationRevealed'] == true,
       coachHint: rawHint is Map<String, dynamic>
           ? NextTurnAssistData.fromJson(rawHint)
           : null,
@@ -176,6 +220,7 @@ class ConversationSessionData {
     required this.maxHints,
     required this.passed,
     required this.highestAssistanceLevel,
+    this.interactionMetrics = ConversationInteractionMetricsData.empty,
     required this.evidenceId,
     required this.summaryFeedback,
     required this.startedAt,
@@ -194,6 +239,7 @@ class ConversationSessionData {
   final int? maxHints;
   final bool? passed;
   final String highestAssistanceLevel;
+  final ConversationInteractionMetricsData interactionMetrics;
   final String? evidenceId;
   final ConversationSummaryFeedbackData? summaryFeedback;
   final String startedAt;
@@ -205,6 +251,15 @@ class ConversationSessionData {
   bool get isLessonExam => mode == 'lesson_exam';
   bool get isScenarioExam => mode == 'scenario_exam';
   bool get isExam => isLessonExam || isScenarioExam;
+
+  bool get isPureAudioExamPass =>
+      isExam &&
+      passed == true &&
+      hintCount == 0 &&
+      highestAssistanceLevel == 'none' &&
+      interactionMetrics.textTurnCount == 0 &&
+      interactionMetrics.transcriptRevealCount == 0 &&
+      interactionMetrics.translationRevealCount == 0;
 
   int? get remainingHints {
     if (maxHints == null) return null;
@@ -229,6 +284,7 @@ class ConversationSessionData {
     int? maxHints,
     bool? passed,
     String? highestAssistanceLevel,
+    ConversationInteractionMetricsData? interactionMetrics,
     String? evidenceId,
     ConversationSummaryFeedbackData? summaryFeedback,
     String? completedAt,
@@ -247,6 +303,7 @@ class ConversationSessionData {
       passed: passed ?? this.passed,
       highestAssistanceLevel:
           highestAssistanceLevel ?? this.highestAssistanceLevel,
+      interactionMetrics: interactionMetrics ?? this.interactionMetrics,
       evidenceId: evidenceId ?? this.evidenceId,
       summaryFeedback: summaryFeedback ?? this.summaryFeedback,
       startedAt: startedAt,
@@ -257,6 +314,7 @@ class ConversationSessionData {
 
   factory ConversationSessionData.fromJson(Map<String, dynamic> json) {
     final rawFeedback = json['summaryFeedback'];
+    final rawMetrics = json['interactionMetrics'];
     final rawTurns = json['turns'] as List<dynamic>? ?? const [];
     return ConversationSessionData(
       id: json['id'] as String? ?? '',
@@ -271,6 +329,9 @@ class ConversationSessionData {
       passed: json['passed'] as bool?,
       highestAssistanceLevel:
           json['highestAssistanceLevel'] as String? ?? 'none',
+      interactionMetrics: rawMetrics is Map<String, dynamic>
+          ? ConversationInteractionMetricsData.fromJson(rawMetrics)
+          : ConversationInteractionMetricsData.empty,
       evidenceId: json['evidenceId'] as String?,
       summaryFeedback: rawFeedback is Map<String, dynamic>
           ? ConversationSummaryFeedbackData.fromJson(rawFeedback)
@@ -452,6 +513,7 @@ class SubmitTurnResult {
     required this.hintCount,
     required this.maxHints,
     required this.highestAssistanceLevel,
+    required this.interactionMetrics,
     required this.userTurn,
     required this.assistantTurn,
     required this.shouldWrapUp,
@@ -463,12 +525,14 @@ class SubmitTurnResult {
   final int hintCount;
   final int? maxHints;
   final String highestAssistanceLevel;
+  final ConversationInteractionMetricsData interactionMetrics;
   final ConversationTurnData userTurn;
   final ConversationTurnData assistantTurn;
   final bool shouldWrapUp;
 
   factory SubmitTurnResult.fromJson(Map<String, dynamic> json) {
     final session = json['session'] as Map<String, dynamic>? ?? const {};
+    final rawMetrics = session['interactionMetrics'];
     return SubmitTurnResult(
       mode: session['mode'] as String? ?? 'practice',
       turnCount: (session['turnCount'] as num?)?.toInt() ?? 0,
@@ -477,6 +541,9 @@ class SubmitTurnResult {
       maxHints: (session['maxHints'] as num?)?.toInt(),
       highestAssistanceLevel:
           session['highestAssistanceLevel'] as String? ?? 'none',
+      interactionMetrics: rawMetrics is Map<String, dynamic>
+          ? ConversationInteractionMetricsData.fromJson(rawMetrics)
+          : ConversationInteractionMetricsData.empty,
       userTurn: ConversationTurnData.fromJson(
         json['userTurn'] as Map<String, dynamic>? ?? const {},
       ),
@@ -497,6 +564,7 @@ class FinishConversationResult {
     required this.hintCount,
     required this.maxHints,
     required this.passed,
+    required this.interactionMetrics,
     required this.feedback,
     required this.completedAt,
   });
@@ -508,10 +576,12 @@ class FinishConversationResult {
   final int hintCount;
   final int? maxHints;
   final bool? passed;
+  final ConversationInteractionMetricsData interactionMetrics;
   final ConversationSummaryFeedbackData feedback;
   final String completedAt;
 
   factory FinishConversationResult.fromJson(Map<String, dynamic> json) {
+    final rawMetrics = json['interactionMetrics'];
     return FinishConversationResult(
       sessionId: json['sessionId'] as String? ?? '',
       mode: json['mode'] as String? ?? 'practice',
@@ -521,6 +591,9 @@ class FinishConversationResult {
       hintCount: (json['hintCount'] as num?)?.toInt() ?? 0,
       maxHints: (json['maxHints'] as num?)?.toInt(),
       passed: json['passed'] as bool?,
+      interactionMetrics: rawMetrics is Map<String, dynamic>
+          ? ConversationInteractionMetricsData.fromJson(rawMetrics)
+          : ConversationInteractionMetricsData.empty,
       feedback: ConversationSummaryFeedbackData.fromJson(json),
       completedAt: json['completedAt'] as String? ?? '',
     );

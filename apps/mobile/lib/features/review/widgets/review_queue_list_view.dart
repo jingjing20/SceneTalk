@@ -363,6 +363,7 @@ class _ReviewItemCard extends StatelessWidget {
     final (reasonBg, reasonInk) = switch (item.priorityReason) {
       'recent_error' => (AppColors.dangerBg, AppColors.dangerInk),
       'needs_independent' => (AppColors.warningBg, AppColors.warningInk),
+      'first_recall' => (AppColors.brandPrimarySoft, AppColors.brandPrimary),
       'mastered' => (AppColors.successBg, AppColors.successInk),
       _ => (AppColors.brandAccentSoft, AppColors.brandAccent),
     };

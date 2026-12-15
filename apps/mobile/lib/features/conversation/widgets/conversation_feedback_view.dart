@@ -78,9 +78,10 @@ class ConversationFeedbackView extends StatelessWidget {
               ),
           };
 
+    final metrics = session.interactionMetrics;
     final assistTag = isExam
         ? (examPassed
-            ? (session.hintCount == 0 ? '零提示独立通关' : '1 次提示通关')
+            ? (session.isPureAudioExamPass ? '纯听说独立通关' : '已通关（含辅助）')
             : (session.hintCount == 0
                 ? '零提示作答'
                 : '已用 ${session.hintCount} 次提示'))
@@ -89,6 +90,16 @@ class ConversationFeedbackView extends StatelessWidget {
             'hint' => '借助提示完成',
             _ => '借助完整参考完成',
           };
+
+    final metricChips = <String>[
+      if (metrics.voiceTurnCount > 0) '语音 ${metrics.voiceTurnCount} 轮',
+      if (metrics.textTurnCount > 0) '文字 ${metrics.textTurnCount} 轮',
+      if (isExam && metrics.transcriptRevealCount > 0)
+        '查看原文 ${metrics.transcriptRevealCount} 次',
+      if (metrics.translationRevealCount > 0)
+        '查看译文 ${metrics.translationRevealCount} 次',
+      if (isExam && session.hintCount > 0) '提示 ${session.hintCount} 次',
+    ];
 
     return Column(
       children: [
@@ -170,6 +181,35 @@ class ConversationFeedbackView extends StatelessWidget {
                         height: 1.5,
                       ),
                     ),
+                    if (metricChips.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: metricChips
+                            .map(
+                              (label) => Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surface.withValues(alpha: 0.85),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  label,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
                   ],
                 ),
               ),

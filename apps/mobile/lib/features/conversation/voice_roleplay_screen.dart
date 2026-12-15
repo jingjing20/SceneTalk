@@ -77,6 +77,8 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
 
   final Set<String> _revealedTranslationIds = {};
   final Set<String> _revealedEnglishTurnIds = {};
+  final Set<String> _everRevealedTranslationIds = {};
+  final Set<String> _everRevealedEnglishTurnIds = {};
   String? _speakingKey;
   SpeechSpeed _speechSpeed = SpeechSpeed.normal;
 
@@ -108,6 +110,8 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
       _pendingTurnIdempotencyKey = null;
       _revealedTranslationIds.clear();
       _revealedEnglishTurnIds.clear();
+      _everRevealedTranslationIds.clear();
+      _everRevealedEnglishTurnIds.clear();
       _loadLatestOrStart();
     }
   }
@@ -150,6 +154,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
           final session = latest.session!;
           setState(() {
             _session = session;
+            _syncRevealsFromSession(session);
             _shouldWrapUp = session.turnCount >= session.maxTurns;
             _loading = false;
           });
@@ -177,6 +182,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
         final session = latest.session!;
         setState(() {
           _session = session;
+          _syncRevealsFromSession(session);
           _shouldWrapUp = session.turnCount >= session.maxTurns;
           _loading = false;
         });
@@ -215,6 +221,8 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
       _pendingTurnIdempotencyKey = null;
       _revealedTranslationIds.clear();
       _revealedEnglishTurnIds.clear();
+      _everRevealedTranslationIds.clear();
+      _everRevealedEnglishTurnIds.clear();
     });
 
     try {
@@ -235,6 +243,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
 
       setState(() {
         _session = session;
+        _syncRevealsFromSession(session);
         _startingSession = false;
       });
       _scrollToBottomSoon();
@@ -470,6 +479,9 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
         assistanceLevel: _currentAssistanceLevel,
         sttDurationMs: sttDurationMs,
         idempotencyKey: idempotencyKey,
+        revealedTranscriptTurnIds:
+            _isExam ? _everRevealedEnglishTurnIds.toList() : const [],
+        revealedTranslationTurnIds: _everRevealedTranslationIds.toList(),
       );
       if (!mounted) return;
 
@@ -488,6 +500,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
           hintCount: result.hintCount,
           maxHints: result.maxHints,
           highestAssistanceLevel: result.highestAssistanceLevel,
+          interactionMetrics: result.interactionMetrics,
           turns: nextTurns,
         );
         _shouldWrapUp = result.shouldWrapUp;
@@ -541,6 +554,9 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
       final finished = await repo.finishConversation(
         sessionId: session.id,
         idempotencyKey: _uuid.v4(),
+        revealedTranscriptTurnIds:
+            _isExam ? _everRevealedEnglishTurnIds.toList() : const [],
+        revealedTranslationTurnIds: _everRevealedTranslationIds.toList(),
       );
       if (!mounted) return;
 
@@ -551,6 +567,7 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
           maxHints: finished.maxHints,
           passed: finished.passed,
           highestAssistanceLevel: finished.highestAssistanceLevel,
+          interactionMetrics: finished.interactionMetrics,
           evidenceId: finished.evidenceId,
           summaryFeedback: finished.feedback,
           completedAt: finished.completedAt,
@@ -832,12 +849,33 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
     return _buildActiveConversationView(session);
   }
 
+  void _syncRevealsFromSession(ConversationSessionData session) {
+    _everRevealedEnglishTurnIds.clear();
+    _everRevealedTranslationIds.clear();
+    _revealedEnglishTurnIds.clear();
+    _revealedTranslationIds.clear();
+    for (final turn in session.turns) {
+      if (turn.isUser) continue;
+      if (turn.transcriptRevealed) {
+        _everRevealedEnglishTurnIds.add(turn.id);
+        _revealedEnglishTurnIds.add(turn.id);
+      }
+      if (turn.translationRevealed) {
+        _everRevealedTranslationIds.add(turn.id);
+        _revealedTranslationIds.add(turn.id);
+      }
+    }
+  }
+
   void _toggleTranslation(String turnId) {
     setState(() {
       if (_revealedTranslationIds.contains(turnId)) {
         _revealedTranslationIds.remove(turnId);
       } else {
         _revealedTranslationIds.add(turnId);
+        if (_session?.isActive == true) {
+          _everRevealedTranslationIds.add(turnId);
+        }
       }
     });
   }
@@ -848,6 +886,9 @@ class _VoiceRoleplayScreenState extends ConsumerState<VoiceRoleplayScreen> {
         _revealedEnglishTurnIds.remove(turnId);
       } else {
         _revealedEnglishTurnIds.add(turnId);
+        if (_session?.isActive == true && _isExam) {
+          _everRevealedEnglishTurnIds.add(turnId);
+        }
       }
     });
   }

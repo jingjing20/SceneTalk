@@ -121,6 +121,8 @@ class ConversationRepository {
     required String assistanceLevel,
     int? sttDurationMs,
     required String idempotencyKey,
+    List<String> revealedTranscriptTurnIds = const [],
+    List<String> revealedTranslationTurnIds = const [],
   }) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
@@ -131,6 +133,10 @@ class ConversationRepository {
           'assistanceLevel': assistanceLevel,
           'sttDurationMs': ?sttDurationMs,
           'idempotencyKey': idempotencyKey,
+          if (revealedTranscriptTurnIds.isNotEmpty)
+            'revealedTranscriptTurnIds': revealedTranscriptTurnIds,
+          if (revealedTranslationTurnIds.isNotEmpty)
+            'revealedTranslationTurnIds': revealedTranslationTurnIds,
         },
         options: Options(receiveTimeout: const Duration(seconds: 30)),
       );
@@ -145,12 +151,18 @@ class ConversationRepository {
   Future<FinishConversationResult> finishConversation({
     required String sessionId,
     required String idempotencyKey,
+    List<String> revealedTranscriptTurnIds = const [],
+    List<String> revealedTranslationTurnIds = const [],
   }) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '/conversations/$sessionId/finish',
         data: {
           'idempotencyKey': idempotencyKey,
+          if (revealedTranscriptTurnIds.isNotEmpty)
+            'revealedTranscriptTurnIds': revealedTranscriptTurnIds,
+          if (revealedTranslationTurnIds.isNotEmpty)
+            'revealedTranslationTurnIds': revealedTranslationTurnIds,
         },
         options: Options(receiveTimeout: const Duration(seconds: 30)),
       );
