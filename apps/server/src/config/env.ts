@@ -7,6 +7,29 @@ dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
 
 const appRoleSchema = z.enum(['all', 'api', 'worker']);
 
+const optionalUrlWithDefault = (defaultUrl: string) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().url().default(defaultUrl),
+  );
+
+const booleanFlagWithDefault = (defaultValue: boolean) =>
+  z.preprocess((value) => {
+    if (value === undefined || value === null) {
+      return defaultValue;
+    }
+    if (typeof value === 'boolean') {
+      return value;
+    }
+    if (typeof value === 'string') {
+      const normalized = value.trim().toLowerCase();
+      if (normalized === '') return defaultValue;
+      if (normalized === 'true' || normalized === '1') return true;
+      if (normalized === 'false' || normalized === '0') return false;
+    }
+    return value;
+  }, z.boolean());
+
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -28,6 +51,11 @@ const envSchema = z.object({
   SILICONFLOW_TTS_VOICE: z.string().min(1).default('FunAudioLLM/CosyVoice2-0.5B:anna'),
   AI_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(0).default(2000),
   TTS_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(0).default(2000),
+  LANGFUSE_ENABLED: booleanFlagWithDefault(false),
+  LANGFUSE_PUBLIC_KEY: z.string().trim().optional().default(''),
+  LANGFUSE_SECRET_KEY: z.string().trim().optional().default(''),
+  LANGFUSE_BASE_URL: optionalUrlWithDefault('https://cloud.langfuse.com'),
+  LANGFUSE_TRACING_ENVIRONMENT: z.string().trim().optional().default(''),
 });
 
 export type AppRole = z.infer<typeof appRoleSchema>;

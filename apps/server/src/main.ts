@@ -5,9 +5,11 @@ import { AppModule } from './app.module';
 import { getEnv } from './config/env';
 import { ApiExceptionFilter } from './infra/http/api-exception.filter';
 import { createRequestLoggingMiddleware } from './infra/http/request-logging.middleware';
+import { initLangfuse } from './infra/observability/langfuse';
 
 async function bootstrap(): Promise<void> {
   const env = getEnv();
+  initLangfuse(env);
   const logger = new Logger('Bootstrap');
 
   if (env.APP_ROLE === 'worker') {

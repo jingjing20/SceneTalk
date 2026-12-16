@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { LangfuseLifecycleService } from '../infra/observability/langfuse-lifecycle.service';
 import { AiQuotaService } from './ai-quota.service';
 import { ConversationCoachService } from './conversation-coach.service';
 import { LessonMaterialGeneratorService } from './lesson-material-generator.service';
@@ -16,6 +17,7 @@ import { TTS_CLIENT_TOKEN } from './tts-client.interface';
 @Global()
 @Module({
   providers: [
+    LangfuseLifecycleService,
     AiQuotaService,
     ScenarioPlanGeneratorService,
     LessonMaterialGeneratorService,
