@@ -15,6 +15,7 @@ import {
 } from '@prisma/client';
 import { AiQuotaService } from '../../ai/ai-quota.service';
 import { ConversationCoachService } from '../../ai/conversation-coach.service';
+import { runWithTraceContext } from '../../infra/observability/langfuse';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import {
   createScenarioExamSchema,
@@ -274,22 +275,30 @@ export class ScenarioExamService {
 
     let opening;
     try {
-      opening = await this.coach.generateOpening({
-        mode: 'scenario_exam',
-        selfAssessedLevel: scenario.user.profile?.selfAssessedLevel ?? 'beginner',
-        scenarioTitle: scenario.title,
-        lessonTitle: `${scenario.title} · 场景综合大考`,
-        lessonSummary: `连续完成本场景全部 ${activeLessons.length} 个核心沟通环节`,
-        goalDescription: scenarioTasks
-          .map((t, i) => `${i + 1}. ${t.goalDescription}`)
-          .join('；'),
-        successCriteria: scenarioTasks
-          .map((t, i) => `${i + 1}. ${t.successCriteria}`)
-          .join('；'),
-        expressions,
-        listeningIntents,
-        scenarioTasks,
-      });
+      opening = await runWithTraceContext(
+        {
+          userId,
+          metadata: { scenarioId: scenario.id, mode: 'scenario_exam' },
+        },
+        () =>
+          this.coach.generateOpening({
+            mode: 'scenario_exam',
+            selfAssessedLevel:
+              scenario.user.profile?.selfAssessedLevel ?? 'beginner',
+            scenarioTitle: scenario.title,
+            lessonTitle: `${scenario.title} · 场景综合大考`,
+            lessonSummary: `连续完成本场景全部 ${activeLessons.length} 个核心沟通环节`,
+            goalDescription: scenarioTasks
+              .map((t, i) => `${i + 1}. ${t.goalDescription}`)
+              .join('；'),
+            successCriteria: scenarioTasks
+              .map((t, i) => `${i + 1}. ${t.successCriteria}`)
+              .join('；'),
+            expressions,
+            listeningIntents,
+            scenarioTasks,
+          }),
+      );
     } catch (error) {
       throw mapConversationAiError(error);
     }

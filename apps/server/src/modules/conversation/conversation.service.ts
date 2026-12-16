@@ -17,6 +17,7 @@ import { AiQuotaService } from '../../ai/ai-quota.service';
 import { ConversationCoachService } from '../../ai/conversation-coach.service';
 import { ConversationMode } from '../../ai/conversation.schema';
 import { SpeechTranscriptionService } from '../../ai/speech-transcription.service';
+import { runWithTraceContext } from '../../infra/observability/langfuse';
 import { isPrismaUniqueConstraintError } from '../../infra/prisma/prisma-errors';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { ConversationEvaluationService } from './conversation-evaluation.service';
@@ -275,20 +276,28 @@ export class ConversationService {
     const listeningIntents = extractLessonListeningIntents(lesson);
     await this.aiQuota.assertAndConsume();
 
+    const communicationTask = lesson.communicationTask;
     let opening;
     try {
-      opening = await this.coach.generateOpening({
-        mode: mode as ConversationMode,
-        selfAssessedLevel:
-          lesson.path.user.profile?.selfAssessedLevel ?? 'beginner',
-        scenarioTitle: lesson.path.scenario.title,
-        lessonTitle: lesson.title,
-        lessonSummary: lesson.summary,
-        goalDescription: lesson.communicationTask.goalDescription,
-        successCriteria: lesson.communicationTask.successCriteria,
-        expressions,
-        listeningIntents,
-      });
+      opening = await runWithTraceContext(
+        {
+          userId,
+          metadata: { lessonId, mode },
+        },
+        () =>
+          this.coach.generateOpening({
+            mode: mode as ConversationMode,
+            selfAssessedLevel:
+              lesson.path.user.profile?.selfAssessedLevel ?? 'beginner',
+            scenarioTitle: lesson.path.scenario.title,
+            lessonTitle: lesson.title,
+            lessonSummary: lesson.summary,
+            goalDescription: communicationTask.goalDescription,
+            successCriteria: communicationTask.successCriteria,
+            expressions,
+            listeningIntents,
+          }),
+      );
     } catch (error) {
       throw mapConversationAiError(error);
     }
@@ -391,7 +400,10 @@ export class ConversationService {
       });
     }
 
-    return this.speechTranscription.transcribeUploadedAudio(file);
+    return runWithTraceContext(
+      { userId, sessionId: session.id },
+      () => this.speechTranscription.transcribeUploadedAudio(file),
+    );
   }
 
   async submitTurn(
@@ -469,25 +481,37 @@ export class ConversationService {
 
     let reply;
     try {
-      reply = await this.coach.generateReply({
-        mode: mode as ConversationMode,
-        selfAssessedLevel: context.selfAssessedLevel,
-        scenarioTitle: context.scenarioTitle,
-        lessonTitle: context.lessonTitle,
-        partnerRole: session.partnerRole,
-        goalDescription: context.goalDescription,
-        successCriteria: context.successCriteria,
-        expressions: context.expressions,
-        listeningIntents: context.listeningIntents,
-        scenarioTasks: context.scenarioTasks,
-        history: session.turns.map((t) => ({
-          speaker: t.speaker,
-          textEn: t.textEn,
-        })),
-        latestUserUtterance: textEn,
-        nextUserTurnNumber,
-        maxTurns: session.maxTurns,
-      });
+      reply = await runWithTraceContext(
+        {
+          userId,
+          sessionId: session.id,
+          metadata: {
+            mode,
+            lessonId: session.lessonId,
+            scenarioId: session.scenarioId,
+          },
+        },
+        () =>
+          this.coach.generateReply({
+            mode: mode as ConversationMode,
+            selfAssessedLevel: context.selfAssessedLevel,
+            scenarioTitle: context.scenarioTitle,
+            lessonTitle: context.lessonTitle,
+            partnerRole: session.partnerRole,
+            goalDescription: context.goalDescription,
+            successCriteria: context.successCriteria,
+            expressions: context.expressions,
+            listeningIntents: context.listeningIntents,
+            scenarioTasks: context.scenarioTasks,
+            history: session.turns.map((t) => ({
+              speaker: t.speaker,
+              textEn: t.textEn,
+            })),
+            latestUserUtterance: textEn,
+            nextUserTurnNumber,
+            maxTurns: session.maxTurns,
+          }),
+      );
     } catch (error) {
       throw mapConversationAiError(error);
     }

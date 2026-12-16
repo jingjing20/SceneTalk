@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Request } from 'express';
+import { setTraceContext } from '../../infra/observability/langfuse';
 import { AuthService, AuthUser } from './auth.service';
 
 export interface AuthenticatedRequest extends Request {
@@ -22,6 +23,7 @@ export class JwtAuthGuard implements CanActivate {
 
     const token = authHeader.slice('Bearer '.length).trim();
     request.user = await this.authService.verifyToken(token);
+    setTraceContext({ userId: request.user.userId });
     return true;
   }
 }

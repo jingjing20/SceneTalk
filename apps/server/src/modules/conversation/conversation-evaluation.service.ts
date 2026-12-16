@@ -21,6 +21,7 @@ import {
   ConversationChecklistItem,
   ConversationMode,
 } from '../../ai/conversation.schema';
+import { runWithTraceContext } from '../../infra/observability/langfuse';
 import { isPrismaUniqueConstraintError } from '../../infra/prisma/prisma-errors';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { MasteryDerivationService } from '../review/mastery-derivation.service';
@@ -110,24 +111,36 @@ export class ConversationEvaluationService {
 
     let evaluation;
     try {
-      evaluation = await this.coach.evaluateSession({
-        mode: mode as ConversationMode,
-        selfAssessedLevel: context.selfAssessedLevel,
-        scenarioTitle: context.scenarioTitle,
-        lessonTitle: context.lessonTitle,
-        partnerRole: session.partnerRole,
-        goalDescription: context.goalDescription,
-        successCriteria: context.successCriteria,
-        highestAssistanceLevel: session.highestAssistanceLevel,
-        hintCount,
-        scenarioTasks: context.scenarioTasks,
-        knowledgeItems: context.knowledgeItems,
-        transcript: session.turns.map((t) => ({
-          speaker: t.speaker,
-          textEn: t.textEn,
-          assistanceLevel: t.assistanceLevel,
-        })),
-      });
+      evaluation = await runWithTraceContext(
+        {
+          userId,
+          sessionId: session.id,
+          metadata: {
+            mode,
+            lessonId: session.lessonId,
+            scenarioId: session.scenarioId,
+          },
+        },
+        () =>
+          this.coach.evaluateSession({
+            mode: mode as ConversationMode,
+            selfAssessedLevel: context.selfAssessedLevel,
+            scenarioTitle: context.scenarioTitle,
+            lessonTitle: context.lessonTitle,
+            partnerRole: session.partnerRole,
+            goalDescription: context.goalDescription,
+            successCriteria: context.successCriteria,
+            highestAssistanceLevel: session.highestAssistanceLevel,
+            hintCount,
+            scenarioTasks: context.scenarioTasks,
+            knowledgeItems: context.knowledgeItems,
+            transcript: session.turns.map((t) => ({
+              speaker: t.speaker,
+              textEn: t.textEn,
+              assistanceLevel: t.assistanceLevel,
+            })),
+          }),
+      );
     } catch (error) {
       throw mapConversationAiError(error);
     }

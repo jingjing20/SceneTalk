@@ -5,6 +5,7 @@ import {
   AiTimeoutError,
 } from '../../ai/ai-errors';
 import { ScenarioPlanGeneratorService } from '../../ai/scenario-plan-generator.service';
+import { runWithTraceContext } from '../../infra/observability/langfuse';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 
 @Injectable()
@@ -37,12 +38,23 @@ export class ScenarioPlanExecutorService {
     );
 
     try {
-      const plan = await this.generator.generate({
-        rawInput: pathRecord.scenario.rawInput,
-        selfAssessedLevel: pathRecord.user.profile?.selfAssessedLevel ?? 'beginner',
-        learningGoal: pathRecord.user.profile?.learningGoal ?? null,
-        userFeedback: pathRecord.userFeedback ?? null,
-      });
+      const plan = await runWithTraceContext(
+        {
+          userId: pathRecord.userId,
+          metadata: {
+            pathId: pathRecord.id,
+            scenarioId: pathRecord.scenarioId,
+          },
+        },
+        () =>
+          this.generator.generate({
+            rawInput: pathRecord.scenario.rawInput,
+            selfAssessedLevel:
+              pathRecord.user.profile?.selfAssessedLevel ?? 'beginner',
+            learningGoal: pathRecord.user.profile?.learningGoal ?? null,
+            userFeedback: pathRecord.userFeedback ?? null,
+          }),
+      );
 
       await this.prisma.$transaction(async (tx) => {
         await tx.scenario.update({

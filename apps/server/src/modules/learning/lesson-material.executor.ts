@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { LessonMaterialStatus, LessonProgressStatus } from '@prisma/client';
 import { AiInvalidOutputError, AiTimeoutError } from '../../ai/ai-errors';
 import { LessonMaterialGeneratorService } from '../../ai/lesson-material-generator.service';
+import { runWithTraceContext } from '../../infra/observability/langfuse';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { MasteryDerivationService } from '../review/mastery-derivation.service';
 import {
@@ -66,18 +67,31 @@ export class LessonMaterialExecutorService {
     );
 
     try {
-      const generated = await this.generator.generate({
-        selfAssessedLevel: material.user.profile?.selfAssessedLevel ?? 'beginner',
-        learningGoal: material.user.profile?.learningGoal ?? null,
-        scenarioTitle: material.lesson.path.scenario.title,
-        scenarioRawInput: material.lesson.path.scenario.rawInput,
-        pathAssumptions,
-        lessonTitle: material.lesson.title,
-        lessonSummary: material.lesson.summary,
-        previewExpressions,
-        goalDescription: material.lesson.communicationTask?.goalDescription ?? null,
-        successCriteria: material.lesson.communicationTask?.successCriteria ?? null,
-      });
+      const generated = await runWithTraceContext(
+        {
+          userId: material.userId,
+          metadata: {
+            materialId: material.id,
+            lessonId: material.lessonId,
+          },
+        },
+        () =>
+          this.generator.generate({
+            selfAssessedLevel:
+              material.user.profile?.selfAssessedLevel ?? 'beginner',
+            learningGoal: material.user.profile?.learningGoal ?? null,
+            scenarioTitle: material.lesson.path.scenario.title,
+            scenarioRawInput: material.lesson.path.scenario.rawInput,
+            pathAssumptions,
+            lessonTitle: material.lesson.title,
+            lessonSummary: material.lesson.summary,
+            previewExpressions,
+            goalDescription:
+              material.lesson.communicationTask?.goalDescription ?? null,
+            successCriteria:
+              material.lesson.communicationTask?.successCriteria ?? null,
+          }),
+      );
 
       await this.prisma.$transaction(async (tx) => {
         const hydrated = await hydrateAndSaveLessonMaterial(tx, {

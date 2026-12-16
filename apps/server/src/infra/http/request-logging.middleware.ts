@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { NextFunction, Request, Response } from 'express';
+import { runWithTraceContext } from '../observability/langfuse';
 
 export interface RequestWithContext extends Request {
   requestId?: string;
@@ -55,6 +56,8 @@ export function createRequestLoggingMiddleware(
       }
     });
 
-    next();
+    runWithTraceContext({ requestId }, () => {
+      next();
+    });
   };
 }
