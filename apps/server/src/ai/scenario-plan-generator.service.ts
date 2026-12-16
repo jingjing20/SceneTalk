@@ -1,5 +1,4 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AiInvalidOutputError } from './ai-errors';
 import { LLM_CLIENT_TOKEN, LlmClient } from './llm-client.interface';
 import {
   buildRepairUserPrompt,
@@ -11,6 +10,7 @@ import {
   parseAndValidateScenarioPlan,
   ScenarioPlanOutput,
 } from './scenario-plan.schema';
+import { runStructuredJsonLlm } from './structured-llm.runner';
 
 const PLAN_TIMEOUT_MS = 30_000;
 
@@ -23,44 +23,27 @@ export class ScenarioPlanGeneratorService {
   ) {}
 
   async generate(input: ScenarioPlanPromptInput): Promise<ScenarioPlanOutput> {
-    const userPrompt = buildScenarioPlanUserPrompt(input);
-    const firstResponse = await this.llmClient.completeJson({
+    return runStructuredJsonLlm(this.llmClient, {
+      name: 'generate-scenario-plan',
+      asType: 'chain',
+      feature: 'scenario-plan',
+      traceInput: {
+        rawInput: input.rawInput,
+        selfAssessedLevel: input.selfAssessedLevel,
+        hasUserFeedback: Boolean(input.userFeedback),
+      },
+      traceMetadata: {
+        level: input.selfAssessedLevel,
+        hasUserFeedback: Boolean(input.userFeedback),
+      },
       systemPrompt: SCENARIO_PLAN_SYSTEM_PROMPT,
-      userPrompt,
+      userPrompt: buildScenarioPlanUserPrompt(input),
       timeoutMs: PLAN_TIMEOUT_MS,
+      validate: parseAndValidateScenarioPlan,
+      buildRepairPrompt: buildRepairUserPrompt,
+      rejectedErrorMessage: 'Input is not a valid English communication scenario',
+      retryExhaustedMessage: 'Scenario plan output remained invalid after retry',
+      logger: this.logger,
     });
-
-    const firstValidation = parseAndValidateScenarioPlan(firstResponse.content);
-    if (firstValidation.ok && firstValidation.data) {
-      return firstValidation.data;
-    }
-
-    if (firstValidation.rejected) {
-      throw new AiInvalidOutputError('Input is not a valid English communication scenario');
-    }
-
-    this.logger.warn(
-      `Scenario plan first attempt invalid (${firstValidation.errorSummary}), retrying once`,
-    );
-
-    const repairPrompt = buildRepairUserPrompt(
-      userPrompt,
-      firstResponse.content,
-      firstValidation.errorSummary ?? 'Schema validation failed',
-    );
-    const secondResponse = await this.llmClient.completeJson({
-      systemPrompt: SCENARIO_PLAN_SYSTEM_PROMPT,
-      userPrompt: repairPrompt,
-      timeoutMs: PLAN_TIMEOUT_MS,
-    });
-
-    const secondValidation = parseAndValidateScenarioPlan(secondResponse.content);
-    if (secondValidation.ok && secondValidation.data) {
-      return secondValidation.data;
-    }
-
-    throw new AiInvalidOutputError(
-      secondValidation.errorSummary ?? 'Scenario plan output remained invalid after retry',
-    );
   }
 }

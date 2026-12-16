@@ -9,6 +9,8 @@ export interface LlmCompletionRequest {
   systemPrompt: string;
   userPrompt: string;
   timeoutMs?: number;
+  traceName?: string;
+  traceMetadata?: Record<string, unknown>;
 }
 
 export interface LlmCompletionResponse {

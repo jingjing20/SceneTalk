@@ -1,5 +1,4 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AiInvalidOutputError } from './ai-errors';
 import {
   buildLessonMaterialRepairPrompt,
   buildLessonMaterialUserPrompt,
@@ -11,6 +10,7 @@ import {
   parseAndValidateLessonMaterial,
 } from './lesson-material.schema';
 import { LLM_CLIENT_TOKEN, LlmClient } from './llm-client.interface';
+import { runStructuredJsonLlm } from './structured-llm.runner';
 
 const MATERIAL_TIMEOUT_MS = 45_000;
 
@@ -23,40 +23,26 @@ export class LessonMaterialGeneratorService {
   ) {}
 
   async generate(input: LessonMaterialPromptInput): Promise<LessonMaterialOutput> {
-    const userPrompt = buildLessonMaterialUserPrompt(input);
-    const firstResponse = await this.llmClient.completeJson({
+    return runStructuredJsonLlm(this.llmClient, {
+      name: 'generate-lesson-material',
+      asType: 'chain',
+      feature: 'lesson-material',
+      traceInput: {
+        scenarioTitle: input.scenarioTitle,
+        lessonTitle: input.lessonTitle,
+        selfAssessedLevel: input.selfAssessedLevel,
+        previewExpressionCount: input.previewExpressions.length,
+      },
+      traceMetadata: {
+        level: input.selfAssessedLevel,
+      },
       systemPrompt: LESSON_MATERIAL_SYSTEM_PROMPT,
-      userPrompt,
+      userPrompt: buildLessonMaterialUserPrompt(input),
       timeoutMs: MATERIAL_TIMEOUT_MS,
+      validate: parseAndValidateLessonMaterial,
+      buildRepairPrompt: buildLessonMaterialRepairPrompt,
+      retryExhaustedMessage: 'Lesson material output remained invalid after retry',
+      logger: this.logger,
     });
-
-    const firstValidation = parseAndValidateLessonMaterial(firstResponse.content);
-    if (firstValidation.ok && firstValidation.data) {
-      return firstValidation.data;
-    }
-
-    this.logger.warn(
-      `Lesson material first attempt invalid (${firstValidation.errorSummary}), retrying once`,
-    );
-
-    const repairPrompt = buildLessonMaterialRepairPrompt(
-      userPrompt,
-      firstResponse.content,
-      firstValidation.errorSummary ?? 'Schema validation failed',
-    );
-    const secondResponse = await this.llmClient.completeJson({
-      systemPrompt: LESSON_MATERIAL_SYSTEM_PROMPT,
-      userPrompt: repairPrompt,
-      timeoutMs: MATERIAL_TIMEOUT_MS,
-    });
-
-    const secondValidation = parseAndValidateLessonMaterial(secondResponse.content);
-    if (secondValidation.ok && secondValidation.data) {
-      return secondValidation.data;
-    }
-
-    throw new AiInvalidOutputError(
-      secondValidation.errorSummary ?? 'Lesson material output remained invalid after retry',
-    );
   }
 }

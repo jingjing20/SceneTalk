@@ -5,6 +5,8 @@ import {
   Inject,
   Injectable,
 } from '@nestjs/common';
+import { startActiveObservation } from '@langfuse/tracing';
+import { runInPropagatedTraceScope } from '../infra/observability/langfuse';
 import {
   SttEmptyTranscriptError,
   SttProviderError,
@@ -101,18 +103,61 @@ export class SpeechTranscriptionService {
 
     await this.aiQuota.assertAndConsume();
 
+    const mimeType = file.mimetype || 'audio/mp4';
+    const audioBytes = file.buffer.length;
+
     try {
-      const result = await this.sttClient.transcribe({
-        audioBuffer: file.buffer,
-        filename: file.originalname || 'recording.m4a',
-        mimeType: file.mimetype || 'audio/mp4',
-        language: 'en',
-      });
-      return {
-        transcript: result.transcript,
-        durationMs: result.durationMs ?? null,
-        model: result.model,
-      };
+      return await runInPropagatedTraceScope(
+        {
+          traceName: 'transcribe-speech',
+          tags: ['stt'],
+          metadata: { feature: 'stt' },
+        },
+        () =>
+          startActiveObservation(
+            'transcribe-speech',
+            async (span) => {
+              span.update({
+                input: {
+                  mimeType,
+                  audioBytes,
+                  language: 'en',
+                },
+                metadata: { feature: 'stt' },
+              });
+              try {
+                const result = await this.sttClient.transcribe({
+                  audioBuffer: file.buffer,
+                  filename: file.originalname || 'recording.m4a',
+                  mimeType,
+                  language: 'en',
+                });
+                const normalized: SpeechTranscriptionResponse = {
+                  transcript: result.transcript,
+                  durationMs: result.durationMs ?? null,
+                  model: result.model,
+                };
+                span.update({
+                  output: normalized,
+                  metadata: { model: result.model },
+                });
+                return normalized;
+              } catch (error) {
+                span.update({
+                  level: 'ERROR',
+                  statusMessage:
+                    error instanceof Error ? error.message : String(error),
+                  metadata: {
+                    errorType:
+                      error instanceof Error ? error.name : 'UnknownError',
+                  },
+                });
+                throw error;
+              }
+            },
+            { asType: 'tool' },
+          ),
+      );
     } catch (error) {
       if (error instanceof SttEmptyTranscriptError) {
         throw new HttpException(

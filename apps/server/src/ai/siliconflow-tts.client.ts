@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { startActiveObservation } from '@langfuse/tracing';
 import { getEnv } from '../config/env';
+import { runInPropagatedTraceScope } from '../infra/observability/langfuse';
 import { TtsProviderError, TtsTimeoutError } from './ai-errors';
 import {
   TtsClient,
@@ -40,6 +42,71 @@ export class SiliconFlowTtsClient implements TtsClient {
     options?: TtsSynthesizeOptions,
   ): Promise<TtsSynthesizeResult> {
     const config = getTtsProviderConfig();
+    const voice = options?.voice || config.voice;
+    const speed = options?.speed ?? 1.0;
+
+    return runInPropagatedTraceScope(
+      {
+        traceName: 'synthesize-speech',
+        tags: ['tts'],
+        metadata: { feature: 'tts', provider: config.provider },
+      },
+      () =>
+        startActiveObservation(
+          'synthesize-speech',
+          async (span) => {
+            span.update({
+              input: {
+                text,
+                textLength: text.length,
+                voice,
+                speed,
+              },
+              metadata: {
+                feature: 'tts',
+                provider: config.provider,
+                model: config.model,
+              },
+            });
+            try {
+              const result = await this.executeSynthesize(
+                config,
+                text,
+                voice,
+                speed,
+              );
+              span.update({
+                output: {
+                  mimeType: result.mimeType,
+                  audioBytes: result.audioBuffer.length,
+                  model: config.model,
+                },
+              });
+              return result;
+            } catch (error) {
+              span.update({
+                level: 'ERROR',
+                statusMessage:
+                  error instanceof Error ? error.message : String(error),
+                metadata: {
+                  errorType:
+                    error instanceof Error ? error.name : 'UnknownError',
+                },
+              });
+              throw error;
+            }
+          },
+          { asType: 'tool' },
+        ),
+    );
+  }
+
+  private async executeSynthesize(
+    config: TtsProviderConfig,
+    text: string,
+    voice: string,
+    speed: number,
+  ): Promise<TtsSynthesizeResult> {
     if (!config.apiKey) {
       this.logger.error(
         `TTS config error: provider=${config.provider} model=${config.model} missing=${config.apiKeyVariable}`,
@@ -49,8 +116,6 @@ export class SiliconFlowTtsClient implements TtsClient {
 
     const startedAt = Date.now();
     const baseUrl = config.baseUrl.replace(/\/+$/, '');
-    const voice = options?.voice || config.voice;
-    const speed = options?.speed ?? 1.0;
 
     let response: Response;
     try {

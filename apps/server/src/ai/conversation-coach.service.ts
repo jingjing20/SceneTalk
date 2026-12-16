@@ -1,6 +1,6 @@
-import { verifyTargetDemonstration } from '../modules/learning/target-verification';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AiInvalidOutputError } from './ai-errors';
+import { startActiveObservation } from '@langfuse/tracing';
+import { verifyTargetDemonstration } from '../modules/learning/target-verification';
 import {
   buildConversationEvalUserPrompt,
   buildConversationOpeningUserPrompt,
@@ -20,9 +20,9 @@ import {
   parseAndValidateConversationEvaluation,
   parseAndValidateConversationOpening,
   parseAndValidateConversationReply,
-  SchemaValidationResult,
 } from './conversation.schema';
 import { LLM_CLIENT_TOKEN, LlmClient } from './llm-client.interface';
+import { runStructuredJsonLlm } from './structured-llm.runner';
 
 const CONVERSATION_TIMEOUT_MS = 25_000;
 
@@ -37,100 +37,165 @@ export class ConversationCoachService {
   async generateOpening(
     input: ConversationOpeningPromptInput,
   ): Promise<ConversationOpeningOutput> {
-    const userPrompt = buildConversationOpeningUserPrompt(input);
-    return this.executeWithRepairRetry(
-      'opening',
-      CONVERSATION_OPENING_SYSTEM_PROMPT,
-      userPrompt,
-      parseAndValidateConversationOpening,
-    );
+    const mode = input.mode ?? 'practice';
+    return runStructuredJsonLlm(this.llmClient, {
+      name: 'generate-conversation-opening',
+      asType: 'chain',
+      feature: 'conversation',
+      tags: [mode],
+      traceInput: {
+        mode,
+        scenarioTitle: input.scenarioTitle,
+        lessonTitle: input.lessonTitle,
+        goalDescription: input.goalDescription,
+        selfAssessedLevel: input.selfAssessedLevel,
+      },
+      traceMetadata: {
+        mode,
+        level: input.selfAssessedLevel,
+      },
+      systemPrompt: CONVERSATION_OPENING_SYSTEM_PROMPT,
+      userPrompt: buildConversationOpeningUserPrompt(input),
+      timeoutMs: CONVERSATION_TIMEOUT_MS,
+      validate: parseAndValidateConversationOpening,
+      buildRepairPrompt: buildConversationRepairPrompt,
+      retryExhaustedMessage: 'Conversation opening output remained invalid after retry',
+      logger: this.logger,
+    });
   }
 
   async generateReply(
     input: ConversationReplyPromptInput,
   ): Promise<ConversationReplyOutput> {
-    const userPrompt = buildConversationReplyUserPrompt(input);
-    return this.executeWithRepairRetry(
-      'reply',
-      CONVERSATION_REPLY_SYSTEM_PROMPT,
-      userPrompt,
-      parseAndValidateConversationReply,
-    );
+    const mode = input.mode ?? 'practice';
+    return runStructuredJsonLlm(this.llmClient, {
+      name: 'generate-conversation-reply',
+      asType: 'chain',
+      feature: 'conversation',
+      tags: [mode],
+      traceInput: {
+        mode,
+        partnerRole: input.partnerRole,
+        nextUserTurnNumber: input.nextUserTurnNumber,
+        maxTurns: input.maxTurns,
+        latestUserUtterance: input.latestUserUtterance,
+      },
+      traceMetadata: {
+        mode,
+        turnNumber: input.nextUserTurnNumber,
+        maxTurns: input.maxTurns,
+        level: input.selfAssessedLevel,
+      },
+      systemPrompt: CONVERSATION_REPLY_SYSTEM_PROMPT,
+      userPrompt: buildConversationReplyUserPrompt(input),
+      timeoutMs: CONVERSATION_TIMEOUT_MS,
+      validate: parseAndValidateConversationReply,
+      buildRepairPrompt: buildConversationRepairPrompt,
+      retryExhaustedMessage: 'Conversation reply output remained invalid after retry',
+      logger: this.logger,
+    });
   }
 
   async evaluateSession(
     input: ConversationEvalPromptInput,
   ): Promise<ConversationEvaluationOutput> {
-    const userPrompt = buildConversationEvalUserPrompt(input);
+    const mode = input.mode ?? 'practice';
     const validIds = new Set(input.knowledgeItems.map((k) => k.id));
     const validLessonIds = new Set(
       (input.scenarioTasks ?? []).map((task) => task.lessonId),
     );
-    const result = await this.executeWithRepairRetry(
-      'evaluation',
-      CONVERSATION_EVAL_SYSTEM_PROMPT,
-      userPrompt,
-      (raw) =>
+    const userUtterances = input.transcript
+      .filter((turn) => turn.speaker === 'user')
+      .map((turn) => turn.textEn);
+
+    return runStructuredJsonLlm(this.llmClient, {
+      name: 'evaluate-conversation-session',
+      asType: 'evaluator',
+      feature: 'conversation',
+      tags: [mode],
+      traceInput: {
+        mode,
+        scenarioTitle: input.scenarioTitle,
+        lessonTitle: input.lessonTitle,
+        highestAssistanceLevel: input.highestAssistanceLevel,
+        hintCount: input.hintCount ?? 0,
+        userTurnCount: userUtterances.length,
+        transcript: input.transcript,
+      },
+      traceMetadata: {
+        mode,
+        highestAssistanceLevel: input.highestAssistanceLevel,
+        hintCount: input.hintCount ?? 0,
+        userTurnCount: userUtterances.length,
+        level: input.selfAssessedLevel,
+      },
+      systemPrompt: CONVERSATION_EVAL_SYSTEM_PROMPT,
+      userPrompt: buildConversationEvalUserPrompt(input),
+      timeoutMs: CONVERSATION_TIMEOUT_MS,
+      validate: (raw) =>
         parseAndValidateConversationEvaluation(raw, validIds, {
-          mode: input.mode ?? 'practice',
+          mode,
           validLessonIds,
         }),
-    );
-    const utterances = input.transcript.filter(t => t.speaker === 'user').map(t => t.textEn);
-    const seen = new Set<string>();
-    const demonstratedKnowledgeItems = result.demonstratedKnowledgeItems.filter(candidate => {
-      const id = candidate.knowledgeItemId;
-      const item = input.knowledgeItems.find(k => k.id === id);
-      if (!item || seen.has(id)) return false;
-      // Each knowledge item is graded separately from the session outcome.
-      const verified = verifyTargetDemonstration(item, candidate.matchedUtteranceSegment,
-        utterances, 'pass', result.corrections.some(c => c.knowledgeItemId === id));
-      if (verified.passed) seen.add(id);
-      return verified.passed;
+      buildRepairPrompt: buildConversationRepairPrompt,
+      postProcess: (result) =>
+        this.verifyDemonstratedTargets(input, userUtterances, result),
+      retryExhaustedMessage: 'Conversation evaluation output remained invalid after retry',
+      logger: this.logger,
     });
-    return { ...result, demonstratedKnowledgeItems, demonstratedKnowledgeItemIds: [...seen] };
   }
 
-  private async executeWithRepairRetry<T>(
-    label: string,
-    systemPrompt: string,
-    userPrompt: string,
-    validator: (raw: string) => SchemaValidationResult<T>,
-  ): Promise<T> {
-    const firstResponse = await this.llmClient.completeJson({
-      systemPrompt,
-      userPrompt,
-      timeoutMs: CONVERSATION_TIMEOUT_MS,
-    });
+  private verifyDemonstratedTargets(
+    input: ConversationEvalPromptInput,
+    userUtterances: string[],
+    result: ConversationEvaluationOutput,
+  ): ConversationEvaluationOutput {
+    return startActiveObservation(
+      'verify-target-demonstration',
+      (evaluator) => {
+        const seen = new Set<string>();
+        const demonstratedKnowledgeItems =
+          result.demonstratedKnowledgeItems.filter((candidate) => {
+            const id = candidate.knowledgeItemId;
+            const item = input.knowledgeItems.find((k) => k.id === id);
+            if (!item || seen.has(id)) {
+              return false;
+            }
+            const hasCorrection = result.corrections.some(
+              (c) => c.knowledgeItemId === id,
+            );
+            // Each knowledge item is graded separately from the session outcome.
+            const verified = verifyTargetDemonstration(
+              item,
+              candidate.matchedUtteranceSegment,
+              userUtterances,
+              'pass',
+              hasCorrection,
+            );
+            if (verified.passed) {
+              seen.add(id);
+            }
+            return verified.passed;
+          });
 
-    const firstValidation = validator(firstResponse.content);
-    if (firstValidation.ok && firstValidation.data) {
-      return firstValidation.data;
-    }
-
-    this.logger.warn(
-      `Conversation ${label} first attempt invalid (${firstValidation.errorSummary}), retrying once`,
-    );
-
-    const repairPrompt = buildConversationRepairPrompt(
-      userPrompt,
-      firstResponse.content,
-      firstValidation.errorSummary ?? 'Schema validation failed',
-    );
-    const secondResponse = await this.llmClient.completeJson({
-      systemPrompt,
-      userPrompt: repairPrompt,
-      timeoutMs: CONVERSATION_TIMEOUT_MS,
-    });
-
-    const secondValidation = validator(secondResponse.content);
-    if (secondValidation.ok && secondValidation.data) {
-      return secondValidation.data;
-    }
-
-    throw new AiInvalidOutputError(
-      secondValidation.errorSummary ??
-        `Conversation ${label} output remained invalid after retry`,
+        const verifiedIds = [...seen];
+        evaluator.update({
+          input: {
+            candidateCount: result.demonstratedKnowledgeItems.length,
+            knowledgeItemCount: input.knowledgeItems.length,
+          },
+          output: {
+            verifiedCount: verifiedIds.length,
+            verifiedIds,
+          },
+        });
+        return {
+          ...result,
+          demonstratedKnowledgeItems,
+          demonstratedKnowledgeItemIds: verifiedIds,
+        };
+      },
+      { asType: 'evaluator' },
     );
   }
 }

@@ -1,5 +1,4 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AiInvalidOutputError } from './ai-errors';
 import { LLM_CLIENT_TOKEN, LlmClient } from './llm-client.interface';
 import {
   buildReviewPromptRepairPrompt,
@@ -11,6 +10,7 @@ import {
   parseAndValidateReviewPrompt,
   ReviewPromptOutput,
 } from './review-prompt.schema';
+import { runStructuredJsonLlm } from './structured-llm.runner';
 
 const REVIEW_PROMPT_TIMEOUT_MS = 20_000;
 
@@ -23,47 +23,27 @@ export class ReviewPromptGeneratorService {
   ) {}
 
   async generate(input: ReviewPromptInput): Promise<ReviewPromptOutput> {
-    const userPrompt = buildReviewPromptUserPrompt(input);
-    const firstResponse = await this.llmClient.completeJson({
+    return runStructuredJsonLlm(this.llmClient, {
+      name: 'generate-review-prompt',
+      asType: 'chain',
+      feature: 'review-prompt',
+      traceInput: {
+        expression: input.expression,
+        meaningZh: input.meaningZh,
+        selfAssessedLevel: input.selfAssessedLevel,
+        hasLatestError: Boolean(input.latestError),
+      },
+      traceMetadata: {
+        level: input.selfAssessedLevel,
+        hasLatestError: Boolean(input.latestError),
+      },
       systemPrompt: REVIEW_PROMPT_SYSTEM_PROMPT,
-      userPrompt,
+      userPrompt: buildReviewPromptUserPrompt(input),
       timeoutMs: REVIEW_PROMPT_TIMEOUT_MS,
+      validate: (raw) => parseAndValidateReviewPrompt(raw, input.expression),
+      buildRepairPrompt: buildReviewPromptRepairPrompt,
+      retryExhaustedMessage: 'Review prompt output remained invalid after retry',
+      logger: this.logger,
     });
-
-    const firstValidation = parseAndValidateReviewPrompt(
-      firstResponse.content,
-      input.expression,
-    );
-    if (firstValidation.ok && firstValidation.data) {
-      return firstValidation.data;
-    }
-
-    this.logger.warn(
-      `Review prompt first attempt invalid (${firstValidation.errorSummary}), retrying once`,
-    );
-
-    const repairPrompt = buildReviewPromptRepairPrompt(
-      userPrompt,
-      firstResponse.content,
-      firstValidation.errorSummary ?? 'Schema validation failed',
-    );
-    const secondResponse = await this.llmClient.completeJson({
-      systemPrompt: REVIEW_PROMPT_SYSTEM_PROMPT,
-      userPrompt: repairPrompt,
-      timeoutMs: REVIEW_PROMPT_TIMEOUT_MS,
-    });
-
-    const secondValidation = parseAndValidateReviewPrompt(
-      secondResponse.content,
-      input.expression,
-    );
-    if (secondValidation.ok && secondValidation.data) {
-      return secondValidation.data;
-    }
-
-    throw new AiInvalidOutputError(
-      secondValidation.errorSummary ??
-        'Review prompt output remained invalid after retry',
-    );
   }
 }
